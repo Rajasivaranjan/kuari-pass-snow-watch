@@ -6,6 +6,8 @@ import json
 import math
 import os
 import ssl
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -159,6 +161,28 @@ def _http_post_json(url: str, payload: Any, timeout: int = 12) -> Any:
 def _http_get_json(url: str, headers: Optional[Dict[str, str]] = None, timeout: int = 12) -> Any:
     raw = _http_get_bytes(url, headers=headers, timeout=timeout).decode("utf-8", errors="replace")
     return json.loads(raw)
+
+
+# Open-Meteo rate-limits per IP address (shared on cloud CI runners), so keep few requests in
+# flight and back off politely when it answers 429 Too Many Requests.
+_OPEN_METEO_SLOTS = threading.BoundedSemaphore(4)
+_RETRY_DELAYS_S = (5, 15, 30)
+
+
+def _get_json_polite(url: str, timeout: int = 25) -> Any:
+    for attempt in range(len(_RETRY_DELAYS_S) + 1):
+        try:
+            with _OPEN_METEO_SLOTS:
+                return _http_get_json(url, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 or attempt == len(_RETRY_DELAYS_S):
+                raise
+            try:
+                wait = min(60.0, float(exc.headers.get("Retry-After")))  # type: ignore[union-attr]
+            except (AttributeError, TypeError, ValueError):
+                wait = float(_RETRY_DELAYS_S[attempt])
+            time.sleep(wait)
+    raise RuntimeError("unreachable")
 
 
 def _http_get_text(url: str, headers: Optional[Dict[str, str]] = None, timeout: int = 12) -> str:
@@ -346,7 +370,7 @@ class OpenMeteoProvider:
                 params["past_days"] = str(past_days)
             url = f"{self.BASE_URL}?{urllib.parse.urlencode(params)}"
             try:
-                payload = _http_get_json(url)
+                payload = _get_json_polite(url)
                 if isinstance(payload, dict) and payload.get("error"):
                     raise ValueError(payload.get("reason") or "Open-Meteo returned an error")
                 mf = parse_open_meteo_payload(

@@ -422,6 +422,30 @@ class TestExtrasIntegration(unittest.TestCase):
 
 
 
+class TestOpenMeteoPoliteness(unittest.TestCase):
+    def test_retries_after_429_then_succeeds(self):
+        import urllib.error
+        from snow_watch import providers
+
+        calls, sleeps = [], []
+        original_get, original_sleep = providers._http_get_json, providers.time.sleep
+
+        def flaky(url, timeout=12):
+            calls.append(url)
+            if len(calls) < 3:
+                raise urllib.error.HTTPError(url, 429, "Too Many Requests", {"Retry-After": "2"} if len(calls) == 1 else {}, None)
+            return {"ok": True}
+
+        providers._http_get_json = flaky
+        providers.time.sleep = sleeps.append
+        try:
+            self.assertEqual(providers._get_json_polite("https://api.open-meteo.com/v1/forecast?x"), {"ok": True})
+        finally:
+            providers._http_get_json, providers.time.sleep = original_get, original_sleep
+        self.assertEqual(len(calls), 3)
+        self.assertEqual(sleeps, [2.0, 15.0])  # Retry-After first, then the default back-off
+
+
 class TestStaticSite(unittest.TestCase):
     def test_build_writes_page_data_and_local_images(self):
         from snow_watch.static_site import build_static_site
