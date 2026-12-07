@@ -32,7 +32,10 @@ CORE_MODEL_IDS = tuple(m[0] for m in OPEN_METEO_MODELS)
 
 # Comparison models: shown in the forecast grids (multi-model comparison) but not used for alerts.
 # Their horizons differ (Météo-France ~4 days, GEM/JMA ~10 days); missing days show as "no data".
+# ECMWF also comes at full ~9 km resolution and as its AI model (AIFS; no snow depth or gusts).
 COMPARISON_MODELS: List[Tuple[str, str, str]] = [
+    ("ecmwf_ifs", "ECMWF IFS HRES 9 km", "ECMWF via Open-Meteo"),
+    ("ecmwf_aifs025_single", "ECMWF AIFS 0.25° (AI model)", "ECMWF via Open-Meteo"),
     ("gem_seamless", "GEM Global (Canada)", "ECCC via Open-Meteo"),
     ("jma_seamless", "JMA GSM (Japan)", "JMA via Open-Meteo"),
     ("meteofrance_seamless", "Météo-France ARPEGE", "Météo-France via Open-Meteo"),

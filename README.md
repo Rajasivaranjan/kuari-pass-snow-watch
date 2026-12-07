@@ -19,10 +19,11 @@ A multi-model Himalayan snow condition monitor and alert console for the **Kuari
 - **Core models** (used for the forecast **and** the safety alerts):
   ECMWF IFS 0.25° (`ecmwf_ifs025`), NOAA GFS Seamless (`gfs_seamless`), DWD ICON Seamless (`icon_seamless`).
 - **Comparison models** (shown in the forecast grids only, never used for alerts):
-  GEM (`gem_seamless`, Canada), JMA (`jma_seamless`, Japan), Météo-France ARPEGE (`meteofrance_seamless`).
-  Their horizons differ (Météo-France ~4 days, ICON ~7, GEM/JMA ~10, ECMWF/GFS ~15); missing days show as "—".
-- **15-day forecast + last 7 days.** Each request adds `past_days=7`; the response is split at midnight IST, so the
-  forecast window (and every alert window) still starts at today 00:00. Past days are *model estimates of what fell*,
+  ECMWF IFS HRES at its full ~9 km resolution (`ecmwf_ifs`), ECMWF's AI model AIFS (`ecmwf_aifs025_single`; no snow
+  depth or gusts), GEM (`gem_seamless`, Canada), JMA (`jma_seamless`, Japan), Météo-France ARPEGE (`meteofrance_seamless`).
+  Their horizons differ (Météo-France ~4 days, ICON ~7, GEM/JMA ~10, ECMWF models/GFS ~15); missing days show as "—".
+- **15-day forecast + last 7 days.** Each request adds `past_days=7`; the response is split at midnight IST, so daily
+  totals cover whole local days; the alert windows look ahead from the current hour. Past days are *model estimates of what fell*,
   not measurements. Daily totals are summed from hourly values so every model's day runs midnight-to-midnight IST
   (ECMWF's own daily sums run 21:00–21:00 IST).
 

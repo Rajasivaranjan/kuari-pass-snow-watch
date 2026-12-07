@@ -3,12 +3,14 @@
  * recent snowfall (model estimates), hourly charts, conditions and a satellite check. */
 
 const MODEL_META = {
-  ecmwf_ifs025: { short: "ECMWF", origin: "European", order: 1 },
-  gfs_seamless: { short: "GFS", origin: "American", order: 2 },
-  gem_seamless: { short: "GEM", origin: "Canadian", order: 3 },
-  jma_seamless: { short: "JMA", origin: "Japanese", order: 4 },
-  icon_seamless: { short: "ICON", origin: "German", order: 5 },
-  meteofrance_seamless: { short: "Météo-France", origin: "French", order: 6 },
+  ecmwf_ifs025: { short: "ECMWF", origin: "European · 25 km", order: 1 },
+  ecmwf_ifs: { short: "ECMWF 9 km", origin: "European · sharper", order: 2 },
+  ecmwf_aifs025_single: { short: "ECMWF AI", origin: "European · AI model", order: 3 },
+  gfs_seamless: { short: "GFS", origin: "American", order: 4 },
+  gem_seamless: { short: "GEM", origin: "Canadian", order: 5 },
+  jma_seamless: { short: "JMA", origin: "Japanese", order: 6 },
+  icon_seamless: { short: "ICON", origin: "German", order: 7 },
+  meteofrance_seamless: { short: "Météo-France", origin: "French", order: 8 },
 };
 const TABS = ["forecast", "hourly", "conditions", "satellite", "map"];
 const ROUTE_ORDER = ["karchi_base", "akhrotghetta_gulling", "khullara", "kuari_pass_summit", "tali", "gorson_auli"];
