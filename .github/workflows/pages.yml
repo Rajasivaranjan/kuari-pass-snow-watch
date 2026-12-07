@@ -1,0 +1,56 @@
+# Publishes Kuari Pass Snow Watch to GitHub Pages.
+# GitHub Pages can only serve files, so this job runs the app once (python app.py build-static):
+# it fetches forecasts, IMD information and satellite pictures and deploys them with the page.
+name: Publish snow page
+
+on:
+  schedule:
+    - cron: "15 */3 * * *" # every 3 hours (UTC); keep in step with --refresh-hours below
+  workflow_dispatch: # "Run workflow" button for an update on demand
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run tests
+        run: python -m unittest discover tests
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build the site (fetch forecasts, IMD and satellite data)
+        run: python app.py build-static --out _site --refresh-hours 3 --previous-url "${{ steps.pages.outputs.base_url }}"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

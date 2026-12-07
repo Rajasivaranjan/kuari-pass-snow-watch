@@ -1,0 +1,158 @@
+# Kuari Pass Snow Watch & Alert App
+
+A multi-model Himalayan snow condition monitor and alert console for the **Kuari Pass Trek** campsites ([Indiahikes Quick Itinerary](https://indiahikes.com/kuari-pass#quick-itinerary)) in Chamoli, Uttarakhand.
+
+## Monitored Campsites & Waypoints
+
+| Itinerary Day | Campsite / Waypoint | Elevation | Terrain Exposure |
+| :--- | :--- | :--- | :--- |
+| Day 1 & 6 | Karchi / Joshimath Base | 2,370 m (7,776 ft) | Valley |
+| Day 2 | Akhrotghetta / Gulling | 2,820 m (9,252 ft) | Forest |
+| Day 3 | Khullara Campsite | 3,350 m (10,991 ft) | Alpine Meadow |
+| Day 4 (Summit) | Kuari Pass Summit | 3,815 m (12,516 ft) | Exposed Ridge |
+| Day 4 & 5 | Tali Forest Camp | 3,300 m (10,827 ft) | Forest |
+| Day 5 Exit | Gorson Bugyal / Auli | 2,950 m (9,678 ft) | Alpine Meadow |
+
+## Data Sources
+
+### Weather models (via Open-Meteo, campsite `elevation` passed for terrain-adjusted values)
+- **Core models** (used for the forecast **and** the safety alerts):
+  ECMWF IFS 0.25° (`ecmwf_ifs025`), NOAA GFS Seamless (`gfs_seamless`), DWD ICON Seamless (`icon_seamless`).
+- **Comparison models** (shown in the forecast grids only, never used for alerts):
+  GEM (`gem_seamless`, Canada), JMA (`jma_seamless`, Japan), Météo-France ARPEGE (`meteofrance_seamless`).
+  Their horizons differ (Météo-France ~4 days, ICON ~7, GEM/JMA ~10, ECMWF/GFS ~15); missing days show as "—".
+- **15-day forecast + last 7 days.** Each request adds `past_days=7`; the response is split at midnight IST, so the
+  forecast window (and every alert window) still starts at today 00:00. Past days are *model estimates of what fell*,
+  not measurements. Daily totals are summed from hourly values so every model's day runs midnight-to-midnight IST
+  (ECMWF's own daily sums run 21:00–21:00 IST).
+
+### IMD (India Meteorological Department) and NDMA
+- District warning for Chamoli (today): official API when `IMD_BEARER_TOKEN` is set, otherwise the public IMD
+  Dehradun district-warning page, then the NDMA SACHET feed (which now serves an HTML list; both formats are read).
+- Extras on the **Conditions** tab (`snow_watch/imd.py`, public pages, cached, fail soft):
+  5-day district warnings with hazards, the 3-hour nowcast, IMD's 7-day forecast for Joshimath town, the measured
+  Chamoli district-average rainfall (IMD shows only the latest day, so the app stores one value per day in SQLite),
+  and SACHET CAP alerts from the last 7 days whose polygon contains a campsite.
+- IMD station observations (Joshimath city weather, AWS/ARG network, `mausam.imd.gov.in/api`) need a login or an
+  IP whitelist and are **not** used.
+
+### Satellites (`snow_watch/satellite.py`, no login or API key)
+- **Sentinel-2 L2A, 10 m** (Microsoft Planetary Computer): newest scenes covering the trek (a pass about every
+  5 days, ~10:50 IST). ESA's scene classification gives the snow / cloud share around each campsite.
+- **Daily views, ~500 m** (NASA GIBS): NOAA-20 / NOAA-21 VIIRS, then Aqua / Terra MODIS as fallbacks. The NDSI
+  snow-cover tile is decoded with the standard library to label each campsite *snow / no snow / hidden by cloud*.
+- **Landsat 8/9, 30 m** (NASA HLS via GIBS, scenes found through NASA CMR): about every 8 days.
+
+## The Web Page
+
+`python3 app.py serve` serves the snow page at the root URL (also `/forecast`), with four tabs:
+- **Snow forecast**: a 7-day summary, the 15-day *models × days* grid (Total and Available-days columns,
+  Snowfall / Temperature toggle, rain in brackets), and the same grid for **Recent snowfall** (last 7 days).
+- **Hourly**: the next 72 hours, and the estimated freezing line vs. the campsite.
+- **Conditions**: the IMD warning and 5-day outlook, our alerts with what to do, the packing list, estimated snow
+  on the ground, IMD's Joshimath forecast, measured rainfall and recent official alerts.
+- **Satellite**: a models-vs-satellites cross-check per campsite, Sentinel-2 snow maps, daily NASA/NOAA pictures
+  and Landsat scenes.
+- **Map**: an Esri base map (satellite or topographic) with a red flag and label on every campsite, the campsite
+  order, and the latest real satellite picture on top (Sentinel-2 at 10 m in natural colour or "snow in blue",
+  or the daily NASA/NOAA view and snow map), with an opacity slider to compare with the base map.
+  Uses [Leaflet 1.9.4](https://leafletjs.com/) (BSD-2), vendored in `web/vendor/leaflet/` (files match the
+  official SRI hashes). Esri basemap tiles are free for non-commercial use with attribution; check
+  [Esri's terms](https://www.esri.com/en-us/legal/terms/full-master-agreement) before any commercial use.
+
+Links keep the campsite and tab, e.g. `http://127.0.0.1:8765/?camp=khullara#satellite`.
+The earlier dashboard is kept, unserved, in `legacy_dashboard/`.
+
+## Quick Start (Zero External Dependencies — Python 3.10+)
+
+### 1. Start the Web Dashboard
+```bash
+python3 app.py serve --open
+```
+Open `http://127.0.0.1:8765` in your browser. The first visit to the Satellite tab can take up to ~30 s while
+NASA and Planetary Computer images are fetched; they are cached afterwards (the server also warms the cache at start
+and on every auto-refresh).
+
+To seed the dashboard with a built-in storm simulation (useful offline or to test alert thresholds):
+```bash
+python3 app.py serve --demo western_disturbance --open
+```
+
+### 2. One-Shot CLI Snow Check
+```bash
+# Live ECMWF + GFS + ICON + IMD check
+python3 app.py check
+
+# Built-in scenario simulation
+python3 app.py check --demo western_disturbance
+python3 app.py check --demo rain_to_snow_transition
+python3 app.py check --demo clear_window
+```
+
+### 3. Continuous Background Watch Daemon
+```bash
+python3 app.py watch --interval 1800
+```
+
+### Optional: Enable Official IMD API
+Register at [https://api.imd.gov.in](https://api.imd.gov.in) and export your bearer token before launching:
+```bash
+export IMD_BEARER_TOKEN="your_jwt_token_here"
+python3 app.py serve
+```
+
+## Alert Rules Evaluated
+
+- **Fresh Snow Watch (24h)** & **Heavy Snowfall Warning (24h)**
+- **72h Multi-Day Snow Storm Warning**
+- **Blizzard & Whiteout Risk** (high wind gusts + blowing snow on exposed ridges/meadows)
+- **Deep Snowpack Advisory** (microspikes, gaiters & snow-basket poles advisory)
+- **Freezing-Line Drop & Icing Risk** (0°C isotherm crossing campsite elevation with precipitation)
+- **Subzero Wind-Chill Advisory**
+- **ECMWF / GFS / ICON Model Divergence Watch** (alerts when models disagree significantly)
+- **IMD Chamoli District Warning** (`YELLOW` / `ORANGE` / `RED`)
+
+Alerts are evaluated on the three core models only. All thresholds, webhook URLs (Slack/Discord/ntfy/custom JSON),
+and macOS Notification Center alerts can be configured live via **⚙ Alert settings** in the page footer.
+
+## Hosting on GitHub Pages
+
+GitHub Pages can only serve files, not run the Python server, so the repository includes a GitHub Actions
+workflow (`.github/workflows/pages.yml`) that runs `python app.py build-static` every 3 hours (and on every push
+or a manual "Run workflow"). The build fetches the forecasts, IMD information and satellite pictures and publishes
+them with the page, at `https://<user>.github.io/<repository>/`.
+
+The hosted copy is read-only: it shows the latest build (the page says when), its **Reload** button loads the
+newest published data, and alert settings, push notifications and practice scenarios need the local server.
+IMD's measured rainfall history is carried from one build to the next through `data/imd_rainfall.json`.
+
+To set it up: push the repository to GitHub, then **Settings → Pages → Build and deployment → Source:
+GitHub Actions**, and run the workflow once from the **Actions** tab. Free GitHub accounts can publish Pages
+from public repositories. GitHub pauses scheduled workflows in public repositories after 60 days without
+activity; re-enable it from the Actions tab if that happens.
+
+To try a build locally: `python3 app.py build-static --out _site`, then serve `_site` with any static file server.
+
+## HTTP API
+
+| Method | Path | What it returns |
+| :--- | :--- | :--- |
+| GET | `/api/status` | Latest snapshot: per-campsite models (15-day `daily`, 7-day `past_daily`, 96 h `hourly`), alerts, IMD warning, `imd_extras` |
+| POST | `/api/refresh` | Fetch now (`{"mode": "live"}` or `{"mode": "simulated", "scenario": "..."}`) |
+| GET | `/api/satellite` | Daily satellite views, Sentinel-2 scenes with per-campsite snow/cloud %, Landsat scenes |
+| GET | `/api/satellite/image?source=…&kind=photo\|snow&date=…\|item=…` | Cached, allow-listed image proxy (fixed boxes only) |
+| GET / POST | `/api/rules` | Alert thresholds and notification settings |
+| GET | `/api/alerts`, `/api/history`, `/api/campsites`, `/api/health` | As before |
+
+## Notes
+
+- Some Indian government servers (e.g. `sachet.ndma.gov.in`) send an incomplete TLS certificate chain. When the
+  default trust store cannot verify one, the app retries with certifi or Homebrew's OpenSSL CA bundle. Certificate
+  verification is never turned off.
+- External services are cached in memory (IMD pages 20 min–3 h, satellite analyses 20 min–24 h, Sentinel-2 images
+  until evicted) to keep requests polite.
+
+## Running Tests
+```bash
+python3 -m unittest discover -s tests -v
+```

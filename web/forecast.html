@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Snow Forecast — Kuari Pass Snow Watch</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 28 L12 10 L17 18 L21 12 L30 28 Z' fill='%2312293b'/%3E%3Cpath d='M12 10 L15 15.5 L12.5 14 L10 16 Z M21 12 L23.5 16 L21 15 L19.2 16 Z' fill='%23ffffff'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+  <link rel="stylesheet" href="forecast.css" />
+</head>
+<body>
+  <!-- App bar -->
+  <header class="appbar">
+    <div class="appbar-in">
+      <span class="logo">🏔️ Kuari Pass Snow Watch</span>
+      <div class="appbar-actions">
+        <span id="modePill" class="pill">Loading…</span>
+        <button id="refreshBtn" class="btn btn-onbar" type="button">↻ Refresh</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="page">
+    <!-- Location header -->
+    <div class="loc">
+      <p class="crumb">Uttarakhand · India · Kuari Pass trek</p>
+      <h1 id="campTitle">Snow forecast</h1>
+      <p class="loc-sub" id="campSub"></p>
+    </div>
+    <nav id="campPicker" class="camp-picker" aria-label="Choose a campsite"></nav>
+
+    <!-- Tabs -->
+    <div class="tabbar">
+      <nav class="tabs" role="tablist" aria-label="Sections">
+        <a href="#forecast" class="tab" data-tab="forecast" role="tab">Snow forecast</a>
+        <a href="#hourly" class="tab" data-tab="hourly" role="tab">Hourly</a>
+        <a href="#conditions" class="tab" data-tab="conditions" role="tab">Conditions</a>
+        <a href="#satellite" class="tab" data-tab="satellite" role="tab">Satellite</a>
+        <a href="#map" class="tab" data-tab="map" role="tab">Map</a>
+      </nav>
+      <button id="shareBtn" class="btn btn-small" type="button">⧉ Copy link</button>
+    </div>
+
+    <div id="staleBanner" class="preview-banner" hidden>
+      <span><strong id="staleText">This forecast is out of date.</strong> <span id="staleHint">Press Refresh (top right) for the latest.</span></span>
+    </div>
+    <div id="previewBanner" class="preview-banner" hidden>
+      <span>You're looking at a <strong>practice scenario</strong>, not the real forecast.</span>
+      <button id="loadLiveBtn" class="btn btn-small" type="button">Show real forecast</button>
+    </div>
+
+    <!-- ================= TAB: SNOW FORECAST ================= -->
+    <section class="panel" data-panel="forecast">
+      <!-- The answer -->
+      <div class="card hero" aria-live="polite">
+        <div class="hero-main">
+          <p class="eyebrow" id="heroEyebrow">Next 7 days</p>
+          <div class="hero-number"><span id="heroValue">—</span><span class="hero-unit">cm</span></div>
+          <p class="hero-sentence" id="heroSentence">Gathering forecasts…</p>
+          <p class="hero-detail" id="heroDetail"></p>
+          <div class="chip-row">
+            <span id="agreeChip" class="agree-chip"></span>
+            <a id="imdChip" class="imd-chip" href="#conditions" hidden></a>
+          </div>
+        </div>
+        <div class="hero-tiles" id="heroTiles"></div>
+      </div>
+
+      <!-- Daily snow forecast (models x days) -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Daily snow forecast</h2>
+            <p class="sub" id="fcRange"></p>
+          </div>
+          <div class="controls">
+            <div class="seg" role="tablist" aria-label="Forecast measure">
+              <button class="seg-btn active" data-table="fc" data-metric="snow" type="button">Snowfall</button>
+              <button class="seg-btn" data-table="fc" data-metric="temp" type="button">Temperature</button>
+            </div>
+            <label class="check"><input type="checkbox" data-table="fc" data-rain /> Rain</label>
+          </div>
+        </div>
+        <div class="chart-scroll"><div id="fcChart" class="chart"></div></div>
+        <p class="chart-note" id="fcChartNote"></p>
+        <div class="table-wrap"><table class="grid" id="fcGrid"></table></div>
+        <div class="grid-legend" id="fcLegend"></div>
+        <div class="sentences" id="fcSentences"></div>
+      </div>
+
+      <!-- Recent snowfall (past days, model estimates) -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Recent snowfall</h2>
+            <p class="sub">Model estimates · Not measured at the campsite</p>
+          </div>
+          <div class="controls">
+            <div class="seg" role="tablist" aria-label="Recent measure">
+              <button class="seg-btn active" data-table="past" data-metric="snow" type="button">Snowfall</button>
+              <button class="seg-btn" data-table="past" data-metric="temp" type="button">Temperature</button>
+            </div>
+            <label class="check"><input type="checkbox" data-table="past" data-rain /> Rain</label>
+          </div>
+        </div>
+        <div class="chart-scroll"><div id="pastChart" class="chart"></div></div>
+        <div class="table-wrap"><table class="grid" id="pastGrid"></table></div>
+        <div class="grid-legend" id="pastLegend"></div>
+        <div class="sentences" id="pastSentences"></div>
+        <p class="fine" id="pastChecked"></p>
+      </div>
+
+      <details class="about">
+        <summary>About this forecast</summary>
+        <div class="about-body">
+          <p><strong>Where the numbers come from.</strong> Six global weather models, supplied by Open-Meteo: ECMWF (European),
+            GFS (American), GEM (Canadian), JMA (Japanese), ICON (German) and Météo-France (French). Each one is asked for the exact
+            spot and altitude of the campsite.</p>
+          <p><strong>Days.</strong> Each day runs midnight to midnight, India time (IST). Today's total includes hours that have already passed.</p>
+          <p><strong>Average and totals.</strong> The Average row is the mean of the models that cover the whole day. Its total adds up those
+            daily averages. "Available days" counts the days a model covers completely. A dash means no complete day of data. Zero means the
+            amount rounds to zero.</p>
+          <p><strong>How far ahead.</strong> Models reach different distances: Météo-France about 4 days, ICON about 7, GEM and JMA about 10,
+            ECMWF and GFS about 15. Beyond a week, treat any forecast as a rough guide.</p>
+          <p><strong>Recent snowfall</strong> is what the same models estimate already fell. It is not a measurement at the campsite and
+            not an old forecast. Cross-check it with the <a href="#satellite">satellite images</a>.</p>
+          <p><strong>Safety alerts</strong> (Conditions tab) are worked out from the European, American and German models.</p>
+          <p id="aboutChecked" class="fine"></p>
+        </div>
+      </details>
+
+      <div class="read">
+        <h2 id="readTitle">Reading this snow forecast</h2>
+        <h3>Why do the models predict different amounts?</h3>
+        <p>Each model simulates the atmosphere in its own way, at its own resolution and schedule. The Himalaya is hard to forecast, so
+          they often disagree. When most models agree, trust the forecast more. When they disagree, the weather is genuinely uncertain:
+          plan for the bigger number.</p>
+        <h3>What does the big number mean?</h3>
+        <p>It adds up the average daily forecast for the next 7 days. It is fresh snow that falls, not how deep the snow on the ground will be.
+          Snow settles and melts, so the depth on the trail is usually less.</p>
+        <h3>How much of today's snow is still to come?</h3>
+        <p>Daily totals cover the whole day, including hours already past. The <a href="#hourly">Hourly</a> tab shows what is still to come.</p>
+        <h3>How accurate is this?</h3>
+        <p>These are computer forecasts for a grid square, not readings from the campsite. Forecasts 1–3 days out are much more reliable
+          than those a week or more ahead. Always follow your trek leader and IMD warnings.</p>
+      </div>
+    </section>
+
+    <!-- ================= TAB: HOURLY ================= -->
+    <section class="panel" data-panel="hourly" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Next 72 hours, hour by hour</h2>
+            <p class="sub">Average of the models. Shaded bands are night (6 pm – 6 am). Hover or tap for each model.</p>
+          </div>
+        </div>
+        <h3 class="chart-title">Snow falling each hour (cm)</h3>
+        <div id="hourlySnow" class="chart"></div>
+        <h3 class="chart-title">Temperature (°C) · line = average, band = range of models</h3>
+        <div id="hourlyTemp" class="chart"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Snow or rain?</h2>
+            <p class="sub" id="snowlineSub">Rain or snow at the campsite, from the models' own amounts</p>
+          </div>
+        </div>
+        <div id="snowlineChart" class="chart"></div>
+        <p class="sentence" id="snowlineSentence"></p>
+        <p class="fine">Rain or snow is judged from each model's own rain and snow amounts (snow converted to water). The purple line is the lowest height of the 0 °C level each day, usually before dawn; for most models it is estimated from the temperature at the campsite (air cooling 6.5 °C per 1,000 m).</p>
+      </div>
+    </section>
+
+    <!-- ================= TAB: CONDITIONS ================= -->
+    <section class="panel" data-panel="conditions" hidden>
+      <div class="card" id="safetyCard">
+        <div class="card-head">
+          <div>
+            <h2>Warnings &amp; what to pack</h2>
+            <p class="sub">The official IMD warning for Chamoli district, plus our own checks for this campsite</p>
+          </div>
+        </div>
+        <div id="imdBox" class="imd-box"></div>
+        <div id="imdExtra"></div>
+        <ul id="alertList" class="alert-list"></ul>
+        <h3 class="chart-title">Pack for this campsite</h3>
+        <div id="packList" class="chips"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Snow on the ground</h2>
+            <p class="sub" id="depthSub">Model estimates of snow depth, last 7 days and next 7 days</p>
+          </div>
+        </div>
+        <div class="chart-scroll"><div id="depthChart" class="chart"></div></div>
+        <p class="sentence" id="depthSentence"></p>
+        <p class="fine">Only some models estimate snow depth (European, American, German and Canadian). Line = the middle estimate (median), band = the range of the models; a model far above all the others is left out.</p>
+      </div>
+
+      <div id="imdObsCard"></div>
+    </section>
+
+    <!-- ================= TAB: SATELLITE ================= -->
+    <section class="panel" data-panel="satellite" hidden>
+      <div id="satelliteRoot" class="card">
+        <div class="card-head">
+          <div>
+            <h2>Satellite check</h2>
+            <p class="sub">Loading satellite images…</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB: MAP ================= -->
+    <section class="panel" data-panel="map" hidden>
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Map</h2>
+            <p class="sub">Esri base map with every campsite flagged, and the latest real satellite picture on top. Click a flag for details.</p>
+          </div>
+        </div>
+        <div id="mapControls" class="map-controls"></div>
+        <div id="snowMap" class="snow-map" role="region" aria-label="Map of the Kuari Pass trek with campsite flags"></div>
+        <div id="mapLegend" class="map-legend"></div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span id="footUpdated">—</span>
+      <span>Forecasts: Open-Meteo (ECMWF · GFS · GEM · JMA · ICON · Météo-France) · Warnings: IMD · Times in IST</span>
+      <button id="settingsBtn" class="link-btn" type="button">⚙ Alert settings</button>
+    </footer>
+  </div>
+
+  <!-- Alert settings (thresholds + notifications) -->
+  <dialog id="settingsDialog" class="dialog">
+    <form id="settingsForm" method="dialog">
+      <div class="dialog-head">
+        <h2>Alert settings</h2>
+        <button id="closeSettingsBtn" class="btn btn-quiet btn-small" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="sub">Choose when Snow Watch should warn you. Changes apply to the next forecast check.</p>
+      <div class="form-grid">
+        <label>Light snow heads-up (cm in 24 h)<input type="number" step="0.5" name="snow_watch_24h_cm" required /></label>
+        <label>Heavy snow warning (cm in 24 h)<input type="number" step="0.5" name="heavy_snow_24h_cm" required /></label>
+        <label>Snowstorm warning (cm in 3 days)<input type="number" step="0.5" name="snow_storm_72h_cm" required /></label>
+        <label>Deep snow on trail (cm)<input type="number" step="1" name="deep_snow_depth_cm" required /></label>
+        <label>Dangerous wind gusts (km/h)<input type="number" step="1" name="blizzard_gust_kmh" required /></label>
+        <label>Extreme cold, feels-like (°C)<input type="number" step="0.5" name="extreme_cold_apparent_c" required /></label>
+        <label>Forecasts disagree by (cm in 3 days)<input type="number" step="0.5" name="model_divergence_72h_cm" required /></label>
+        <label>Send notifications for
+          <select name="min_severity">
+            <option value="WATCH">Everything (heads-ups and above)</option>
+            <option value="ADVISORY">Cautions and dangers</option>
+            <option value="WARNING">Dangers only</option>
+          </select>
+        </label>
+      </div>
+      <label class="check-row"><input type="checkbox" name="macos_desktop" /> Show Mac desktop pop-ups</label>
+      <label class="full">Phone / chat webhook URL (ntfy, Slack or Discord), optional
+        <input type="url" name="webhook_url" placeholder="https://ntfy.sh/my-kuari-pass-alerts" />
+      </label>
+      <div class="dialog-actions">
+        <button id="testNotifBtn" class="btn btn-quiet" type="button">Send test alert</button>
+        <span class="spacer"></span>
+        <button class="btn btn-primary" type="submit">Save</button>
+      </div>
+      <p id="settingsFeedback" class="sub" role="status"></p>
+    </form>
+  </dialog>
+
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+  <script src="config.js"></script>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="map.js"></script>
+  <script src="forecast.js"></script>
+</body>
+</html>

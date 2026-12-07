@@ -1,0 +1,12 @@
+# Local data (forecast snapshots, alert history, your notification settings)
+snow_watch.db
+*.db
+# Python
+__pycache__/
+*.pyc
+# Static site build output (published by GitHub Actions)
+_site/
+# Old dashboard kept locally only
+legacy_dashboard/
+# macOS
+.DS_Store

@@ -1,0 +1,120 @@
+"""Build a static copy of the snow page for GitHub Pages (no Python server needed).
+
+GitHub Pages only serves files, so a scheduled GitHub Actions job runs `python app.py build-static`
+every few hours. It fetches the forecasts, IMD information and satellite pictures, and writes them as
+JSON and image files next to the page. The page sees `config.js` (window.SNOW_WATCH_STATIC) and reads
+those files instead of calling the API.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import urllib.parse
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+from .providers import _http_get_json
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+PAGE_FILES = ("forecast.css", "forecast.js", "map.js")
+
+
+def _previous_rainfall(previous_url: str) -> list:
+    """IMD only publishes the latest day, so carry the stored history forward from the live site."""
+    if not previous_url:
+        return []
+    try:
+        data = _http_get_json(previous_url.rstrip("/") + "/data/imd_rainfall.json", timeout=20)
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+def _localise_images(overview: Dict[str, Any], satellite: Any, sat_dir: Path) -> int:
+    """Download every image the satellite overview refers to and point its URLs at the local copy."""
+    saved = 0
+
+    def localise(url: Optional[str]) -> Optional[str]:
+        nonlocal saved
+        if not url:
+            return None
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        source, kind = q.get("source", [""])[0], q.get("kind", [""])[0]
+        date, item = q.get("date", [""])[0], q.get("item", [""])[0]
+        try:
+            data, ctype = satellite.image(source, kind, date, item)
+        except Exception:
+            return None
+        ext = "png" if ctype == "image/png" else "jpg"
+        name = f"{source}_{kind}_{item or date}.{ext}"
+        (sat_dir / name).write_bytes(data)
+        saved += 1
+        return f"data/sat/{name}"
+
+    for day in overview.get("daily") or []:
+        if day.get("available"):
+            day["photo_url"] = localise(day.get("photo_url"))
+            day["snow_url"] = localise(day.get("snow_url"))
+            if not day["photo_url"]:
+                day.update({"available": False, "status": "no_image"})
+    for key in ("sentinel2", "hls"):
+        kept = []
+        for scene in overview.get(key) or []:
+            scene["photo_url"] = localise(scene.get("photo_url"))
+            if "snow_url" in scene:
+                scene["snow_url"] = localise(scene.get("snow_url"))
+            if scene["photo_url"]:
+                kept.append(scene)
+        overview[key] = kept
+    return saved
+
+
+def build_static_site(
+    out_dir: str | Path,
+    service: Any,
+    satellite: Any = None,
+    previous_url: str = "",
+    refresh_hours: int = 3,
+) -> Dict[str, Any]:
+    """Fetch everything once and write a self-contained site to `out_dir`."""
+    out = Path(out_dir)
+    data_dir = out / "data"
+    sat_dir = data_dir / "sat"
+    sat_dir.mkdir(parents=True, exist_ok=True)
+
+    for rec in _previous_rainfall(previous_url):
+        if isinstance(rec, dict) and rec.get("date"):
+            service.storage.upsert_imd_rainfall("Chamoli", rec, rec.get("fetched_at") or "previous build")
+
+    status = service.refresh(mode="live", notify=False)
+
+    overview: Dict[str, Any] = {"error": "Satellite check is not enabled"}
+    images = 0
+    if satellite is not None:
+        try:
+            overview = satellite.overview()
+            images = _localise_images(overview, satellite, sat_dir)
+        except Exception as exc:
+            overview = {"error": f"Satellite data unavailable: {exc}"}
+
+    (data_dir / "status.json").write_text(json.dumps(status), encoding="utf-8")
+    (data_dir / "satellite.json").write_text(json.dumps(overview), encoding="utf-8")
+    (data_dir / "imd_rainfall.json").write_text(
+        json.dumps(service.storage.get_imd_rainfall("Chamoli", limit=90)), encoding="utf-8"
+    )
+
+    shutil.copytree(WEB_DIR / "vendor", out / "vendor", dirs_exist_ok=True)
+    for name in PAGE_FILES:
+        shutil.copy2(WEB_DIR / name, out / name)
+    shutil.copy2(WEB_DIR / "forecast.html", out / "index.html")
+    config = {"generated_at": status.get("fetched_at"), "refresh_hours": refresh_hours}
+    (out / "config.js").write_text(f"window.SNOW_WATCH_STATIC = {json.dumps(config)};\n", encoding="utf-8")
+    (out / ".nojekyll").write_text("", encoding="utf-8")  # serve files as-is (no Jekyll processing)
+
+    return {
+        "out": str(out),
+        "fetched_at": status.get("fetched_at"),
+        "overall_level": status.get("overall_level"),
+        "satellite_images": images,
+    }
