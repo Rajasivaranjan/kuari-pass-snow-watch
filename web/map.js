@@ -148,8 +148,10 @@
   function renderControls() {
     const box = document.getElementById("mapControls");
     const opts = overlayOptions(st.ctx.satellite);
-    if (st.overlayKey === null && opts.length) st.overlayKey = opts[0].key; // default: newest Sentinel-2, natural colour
-    if (st.overlayKey && !opts.find((o) => o.key === st.overlayKey)) st.overlayKey = opts.length ? opts[0].key : "";
+    // Default: the newest Sentinel-2 scene with snow shown in blue (falls back to the first picture available)
+    const preferred = (opts.find((o) => o.kind === "s2" && o.mode === "snow") || opts[0] || {}).key || "";
+    if (st.overlayKey === null && opts.length) st.overlayKey = preferred;
+    if (st.overlayKey && !opts.find((o) => o.key === st.overlayKey)) st.overlayKey = preferred;
     const loading = !st.ctx.satellite;
     box.innerHTML = `
       <div class="ctl"><span class="ctl-label">Base map</span>
