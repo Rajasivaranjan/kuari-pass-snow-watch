@@ -119,9 +119,15 @@ and macOS Notification Center alerts can be configured live via **⚙ Alert sett
 ## Hosting on GitHub Pages
 
 GitHub Pages can only serve files, not run the Python server, so the repository includes a GitHub Actions
-workflow (`.github/workflows/pages.yml`) that runs `python app.py build-static` every 3 hours (and on every push
-or a manual "Run workflow"). The build fetches the forecasts, IMD information and satellite pictures and publishes
-them with the page, at `https://<user>.github.io/<repository>/`.
+workflow (`.github/workflows/pages.yml`) that runs `python app.py build-static` about every 3 hours (and on every
+push or a manual "Run workflow"). The build fetches the forecasts, IMD information and satellite pictures and
+publishes them with the page, at `https://<user>.github.io/<repository>/`.
+
+GitHub starts scheduled runs late and sometimes skips them, so the workflow doesn't rely on a 3-hour schedule.
+A short check runs every hour (`.github/scripts/needs_rebuild.py`), reads when the published data was made from the
+live `config.js`, and rebuilds only once it is 150 minutes old or more, which in practice gives a fresh build every
+3 hours, and a skipped check delays the refresh by an hour rather than three. Hourly checks that find the data
+still fresh finish in seconds and show as runs with a skipped build.
 
 The hosted copy is read-only: it shows the latest build (the page says when), its **Reload** button loads the
 newest published data, and alert settings, push notifications and practice scenarios need the local server.
@@ -130,7 +136,8 @@ IMD's measured rainfall history is carried from one build to the next through `d
 To set it up: push the repository to GitHub, then **Settings → Pages → Build and deployment → Source:
 GitHub Actions**, and run the workflow once from the **Actions** tab. Free GitHub accounts can publish Pages
 from public repositories. GitHub pauses scheduled workflows in public repositories after 60 days without
-activity; re-enable it from the Actions tab if that happens.
+activity; the hourly check re-enables the workflow through GitHub's API each time it runs, which resets that clock.
+If it ever does stop, re-enable it from the Actions tab.
 
 To try a build locally: `python3 app.py build-static --out _site`, then serve `_site` with any static file server.
 

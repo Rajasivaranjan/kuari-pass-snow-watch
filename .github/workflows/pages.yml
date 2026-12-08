@@ -1,14 +1,19 @@
 # Publishes Kuari Pass Snow Watch to GitHub Pages.
 # GitHub Pages can only serve files, so this job runs the app once (python app.py build-static):
 # it fetches forecasts, IMD information and satellite pictures and deploys them with the page.
+#
+# Keeping it every 3 hours: GitHub starts scheduled runs late and sometimes skips them, so a plain
+# "every 3 hours" schedule can leave the page 6+ hours old. Instead a small check runs every hour and
+# rebuilds only when the published data is 2.5 hours old or more, which in practice means every
+# 3 hours, and a skipped hour just costs an hour instead of three.
 name: Publish snow page
 
 on:
   schedule:
-    - cron: "15 */3 * * *" # every 3 hours (UTC); keep in step with --refresh-hours below
-  workflow_dispatch: # "Run workflow" button for an update on demand
+    - cron: "41 * * * *" # hourly check, away from the busy top of the hour (UTC)
+  workflow_dispatch: # "Run workflow" button: always rebuilds
   push:
-    branches: [main]
+    branches: [main] # always rebuilds
 
 permissions:
   contents: read
@@ -20,7 +25,46 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: read
+      actions: write # for the keep-alive step below
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Is the published data due for a refresh?
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            echo "Started by ${{ github.event_name }}: rebuilding"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          url=$(gh api "repos/${{ github.repository }}/pages" --jq .html_url 2>/dev/null || true)
+          # 150 minutes: with hourly checks this rebuilds about every 3 hours (keep --refresh-hours in step)
+          python3 .github/scripts/needs_rebuild.py "${url:-https://example.invalid}" 150 >> "$GITHUB_OUTPUT"
+
+      # GitHub switches off scheduled workflows in public repositories after 60 days without commits.
+      # Re-enabling the workflow through the API resets that clock, so the hourly check never stops.
+      - name: Keep the schedule switched on
+        if: github.event_name == 'schedule'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/pages.yml/enable"
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
