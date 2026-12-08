@@ -271,6 +271,9 @@ h2 { margin: 0; font-size: 1.12rem; letter-spacing: -0.01em; }
 .alert-item .a-title { font-weight: 700; font-size: 0.92rem; }
 .alert-item .a-title .lvl { font-size: 0.7rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; margin-left: 6px; vertical-align: 1px; }
 .alert-item .a-msg, .alert-item .a-do { font-size: 0.85rem; color: var(--text-2); }
+.alert-item .lvl.st-active, .alert-item .lvl.st-upcoming { background: var(--warn-bg); color: var(--warn); }
+.alert-item .lvl.st-expired, .alert-item.expired .lvl { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+.alert-item.expired .ico { filter: grayscale(1); opacity: 0.55; }
 .alert-item .a-do b { color: var(--text); }
 .lvl.WATCH { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
 .lvl.ADVISORY { background: var(--warn-bg); color: var(--warn); }

@@ -1099,14 +1099,46 @@ function renderImdExtras(v) {
       ${hist.length < 7 ? "IMD only publishes the latest day, so this list grows as the app keeps checking." : ""}</p>
       <p class="fine">This is water measured in the valleys; it is not snow depth at the campsites. Source: IMD district-wise rainfall.</p></div>`;
   }
-  const alerts = Array.isArray(x.alerts) ? x.alerts : [];
+  // Judged against the viewer's clock, so a hosted copy built hours ago still shows the right state.
+  const nowMs = Date.now();
+  const fmtIST = (iso) => new Date(iso).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+  const ALERT_STATES = {
+    active: { rank: 0, tag: "Active now" },
+    upcoming: { rank: 1, tag: "Coming up" },
+    unknown: { rank: 2, tag: "" }, // no end time given
+    expired: { rank: 3, tag: "Expired" },
+  };
+  const alertState = (a) => {
+    const start = Date.parse(a.effective || ""), end = Date.parse(a.expires || "");
+    if (Number.isFinite(end) && end <= nowMs) return "expired";
+    if (Number.isFinite(start) && start > nowMs) return "upcoming";
+    return Number.isFinite(end) ? "active" : "unknown";
+  };
+  const alerts = (Array.isArray(x.alerts) ? x.alerts : [])
+    .map((a) => ({ ...a, state: alertState(a) }))
+    .sort((a, b) => ALERT_STATES[a.state].rank - ALERT_STATES[b.state].rank); // stable: newest first within each group
+  const inForce = alerts.filter((a) => a.state === "active").length;
+  const comingUp = alerts.filter((a) => a.state === "upcoming").length;
+  const alertSummary = inForce
+    ? `<strong>${inForce === 1 ? "1 official alert is" : `${inForce} official alerts are`} in force now</strong> for the trek area.`
+    : comingUp
+      ? `No alert is in force right now, but <strong>${comingUp === 1 ? "1 alert starts" : `${comingUp} alerts start`} soon</strong>.`
+      : alerts.some((a) => a.state === "expired") && alerts.every((a) => a.state === "expired")
+        ? "No official alert is in force right now. The ones below have ended and are kept for reference."
+        : "";
   cards += `<div class="card"><div class="card-head"><div><h2>Official alerts covering the trek, last 7 days</h2>
     <p class="sub">IMD / Uttarakhand SDMA alerts from NDMA SACHET whose area includes the campsites</p></div></div>${alerts.length
-      ? `<ul class="alert-list">${alerts
-          .map((a) => `<li class="alert-item"><span class="ico" aria-hidden="true">📣</span>
-            <div class="a-title">${esc(a.event || "Weather alert")}${a.severity ? `<span class="lvl ADVISORY">${esc(a.severity)}</span>` : ""}</div>
+      ? `${alertSummary ? `<p class="sentence">${alertSummary}</p>` : ""}<ul class="alert-list">${alerts
+          .map((a) => {
+            const tag = ALERT_STATES[a.state].tag;
+            const when = a.effective && a.expires
+              ? `Valid ${esc(fmtIST(a.effective))} → ${esc(fmtIST(a.expires))} IST`
+              : a.effective ? `From ${esc(fmtIST(a.effective))} IST` : "";
+            return `<li class="alert-item ${a.state}"><span class="ico" aria-hidden="true">📣</span>
+            <div class="a-title">${esc(a.event || "Weather alert")}${tag ? `<span class="lvl st-${a.state}">${tag}</span>` : ""}${a.severity ? `<span class="lvl ADVISORY">${esc(a.severity)}</span>` : ""}</div>
             <div class="a-msg">${esc(a.title)}</div>
-            <div class="a-do">${a.effective ? `${esc(new Date(a.effective).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }))} IST` : ""}${a.sender ? ` · ${esc(a.sender)}` : ""} · <a href="${esc(safeHref(a.url, "https://sachet.ndma.gov.in/"))}" target="_blank" rel="noopener noreferrer">official alert ↗</a></div></li>`)
+            <div class="a-do">${when}${a.sender ? `${when ? " · " : ""}${esc(a.sender)}` : ""} · <a href="${esc(safeHref(a.url, "https://sachet.ndma.gov.in/"))}" target="_blank" rel="noopener noreferrer">official alert ↗</a></div></li>`;
+          })
           .join("")}</ul>`
       : `<p class="alert-none">${x.alerts?.error ? "Couldn't reach NDMA SACHET right now." : "No official alerts for this area in the last 7 days."}</p>`}</div>`;
   card.innerHTML = cards;
