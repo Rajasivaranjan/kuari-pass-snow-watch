@@ -123,15 +123,18 @@ workflow (`.github/workflows/pages.yml`) that runs `python app.py build-static` 
 push or a manual "Run workflow"). The build fetches the forecasts, IMD information and satellite pictures and
 publishes them with the page, at `https://<user>.github.io/<repository>/`.
 
-GitHub starts scheduled runs late and sometimes skips them, so the workflow doesn't rely on a 3-hour schedule.
-A short check runs every hour (`.github/scripts/needs_rebuild.py`), reads when the published data was made from the
-live `config.js`, and rebuilds only once it is 150 minutes old or more, which in practice gives a fresh build every
-3 hours, and a skipped check delays the refresh by an hour rather than three. Hourly checks that find the data
-still fresh finish in seconds and show as runs with a skipped build.
+GitHub's own timer (`schedule`) turned out to be unreliable for this repository: it ran once in 25 hours. So
+every build books the next one: the workflow's last job (`next`) waits in a GitHub *environment* with a wait
+timer, 3 hours after a published build or 1 hour after one that wasn't, without keeping a runner busy, and then
+starts the workflow again. A newer booking (for example from a push) cancels an older one that is still waiting,
+so there is only ever one, and the Actions tab shows it as a run that is "Waiting". A safety fuse stops the chain
+rather than looping if the timer is missing. The hourly `schedule` stays as a backup: when GitHub does run it,
+`.github/scripts/needs_rebuild.py` reads when the published data was made and rebuilds (restarting the chain)
+only if it is 150 minutes old or more.
 
 Weather services have busy spells (HTTP 503, timeouts). Requests are retried after 5, 15 and 30 seconds, and if a
 build still loads fewer forecasts than the live page has, it is not published: the complete live page stays up
-and the next hourly check tries again (the run shows a warning). Once the live page is more than 6 hours old, a
+and it tries again an hour later (the run shows a warning). Once the live page is more than 6 hours old, a
 partial build is published anyway, since stale data is worse than gaps.
 
 The hosted copy is read-only: it shows the latest build (the page says when), its **Reload** button loads the
@@ -139,9 +142,10 @@ newest published data, and alert settings, push notifications and practice scena
 IMD's measured rainfall history is carried from one build to the next through `data/imd_rainfall.json`.
 
 To set it up: push the repository to GitHub, then **Settings → Pages → Build and deployment → Source:
-GitHub Actions**, and run the workflow once from the **Actions** tab. Free GitHub accounts can publish Pages
+GitHub Actions**; in **Settings → Environments** create `refresh-timer` with a wait timer of 178 minutes and
+`retry-timer` with 58 minutes; then run the workflow once from the **Actions** tab to start the chain. Free GitHub accounts can publish Pages
 from public repositories. GitHub pauses scheduled workflows in public repositories after 60 days without
-activity; the hourly check re-enables the workflow through GitHub's API each time it runs, which resets that clock.
+activity; each booked update re-enables the workflow through GitHub's API, which resets that clock.
 If it ever does stop, re-enable it from the Actions tab.
 
 To try a build locally: `python3 app.py build-static --out _site`, then serve `_site` with any static file server.

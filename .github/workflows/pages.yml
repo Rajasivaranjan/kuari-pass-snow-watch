@@ -2,16 +2,18 @@
 # GitHub Pages can only serve files, so this job runs the app once (python app.py build-static):
 # it fetches forecasts, IMD information and satellite pictures and deploys them with the page.
 #
-# Keeping it every 3 hours: GitHub starts scheduled runs late and sometimes skips them, so a plain
-# "every 3 hours" schedule can leave the page 6+ hours old. Instead a small check runs every hour and
-# rebuilds only when the published data is 2.5 hours old or more, which in practice means every
-# 3 hours, and a skipped hour just costs an hour instead of three.
+# Keeping it every 3 hours: GitHub's own timer ("schedule") is unreliable for this repository (on
+# 7-8 Dec 2026 it ran once in 25 hours), so every build books the next one itself: the "next" job
+# waits in a GitHub environment with a wait timer (3 hours, or 1 hour after a build that wasn't
+# published), using no runner while it waits, then starts this workflow again. The timers live in
+# Settings > Environments: refresh-timer (178 min) and retry-timer (58 min).
+# The hourly schedule stays as a backup that restarts the chain if it ever stops.
 name: Publish snow page
 
 on:
   schedule:
-    - cron: "41 * * * *" # hourly check, away from the busy top of the hour (UTC)
-  workflow_dispatch: # "Run workflow" button: always rebuilds
+    - cron: "41 * * * *" # backup: hourly check, rebuilds only when the data is 2.5+ hours old (UTC)
+  workflow_dispatch: # "Run workflow" button and the 3-hour chain: always rebuilds
   push:
     branches: [main] # always rebuilds
 
@@ -20,10 +22,6 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -31,7 +29,6 @@ jobs:
     permissions:
       contents: read
       pages: read
-      actions: write # for the keep-alive step below
     outputs:
       build: ${{ steps.decide.outputs.build }}
     steps:
@@ -50,23 +47,17 @@ jobs:
             exit 0
           fi
           url=$(gh api "repos/${{ github.repository }}/pages" --jq .html_url 2>/dev/null || true)
-          # 150 minutes: with hourly checks this rebuilds about every 3 hours (keep --refresh-hours in step)
+          # 150 minutes: with hourly checks this rebuilds about every 3 hours
           python3 .github/scripts/needs_rebuild.py "${url:-https://example.invalid}" 150 >> "$GITHUB_OUTPUT"
-
-      # GitHub switches off scheduled workflows in public repositories after 60 days without commits.
-      # Re-enabling the workflow through the API resets that clock, so the hourly check never stops.
-      - name: Keep the schedule switched on
-        if: github.event_name == 'schedule'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/pages.yml/enable"
 
   build:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    concurrency:
+      group: pages-build
+      cancel-in-progress: false
     outputs:
       publish: ${{ steps.site.outputs.publish }}
     steps:
@@ -92,7 +83,7 @@ jobs:
           if [ -f _site/index.html ]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::Fewer forecasts loaded than the live page has; kept the live page, the next hourly check will try again"
+            echo "::warning::Fewer forecasts loaded than the live page has; kept the live page and will try again in an hour"
             echo "publish=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -105,6 +96,9 @@ jobs:
     needs: build
     if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages-deploy
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -112,3 +106,39 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+
+  # Books the next update. Waits (without a runner) for the environment's timer, then starts this
+  # workflow again. A newer booking cancels an older one still waiting, so there is only ever one.
+  next:
+    needs: [check, build, deploy]
+    # after any build attempt; a backup check that found the data fresh leaves the booking alone
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.build.result != 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ needs.build.outputs.publish == 'true' && 'refresh-timer' || 'retry-timer' }}
+    concurrency:
+      group: pages-next
+      cancel-in-progress: true
+    permissions:
+      actions: write
+    steps:
+      - name: Start the next update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          started=$(gh api "repos/$REPO/actions/runs/${{ github.run_id }}" --jq .run_started_at)
+          waited=$(( ($(date +%s) - $(date -d "$started" +%s)) / 60 ))
+          echo "This run started $waited minutes ago"
+          # Safety fuse: if the wait timer is missing, don't start runs back to back.
+          if [ "$waited" -lt 45 ]; then
+            echo "::error::Waited only $waited minutes: check the wait timers in Settings > Environments (refresh-timer, retry-timer). Not starting another run."
+            exit 1
+          fi
+          for attempt in 1 2 3; do
+            gh workflow run pages.yml --repo "$REPO" --ref main && break
+            sleep 20
+          done
+          # GitHub switches off workflows in public repositories after 60 days without commits;
+          # re-enabling through the API resets that clock.
+          gh api -X PUT "repos/$REPO/actions/workflows/pages.yml/enable" || true
