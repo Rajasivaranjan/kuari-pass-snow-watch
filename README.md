@@ -129,6 +129,11 @@ live `config.js`, and rebuilds only once it is 150 minutes old or more, which in
 3 hours, and a skipped check delays the refresh by an hour rather than three. Hourly checks that find the data
 still fresh finish in seconds and show as runs with a skipped build.
 
+Weather services have busy spells (HTTP 503, timeouts). Requests are retried after 5, 15 and 30 seconds, and if a
+build still loads fewer forecasts than the live page has, it is not published: the complete live page stays up
+and the next hourly check tries again (the run shows a warning). Once the live page is more than 6 hours old, a
+partial build is published anyway, since stale data is worse than gaps.
+
 The hosted copy is read-only: it shows the latest build (the page says when), its **Reload** button loads the
 newest published data, and alert settings, push notifications and practice scenarios need the local server.
 IMD's measured rainfall history is carried from one build to the next through `data/imd_rainfall.json`.

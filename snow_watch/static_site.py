@@ -11,8 +11,9 @@ from __future__ import annotations
 import json
 import shutil
 import urllib.parse
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from .providers import _http_get_json
 
@@ -29,6 +30,52 @@ def _previous_rainfall(previous_url: str) -> list:
         return data if isinstance(data, list) else []
     except Exception:
         return []
+
+
+def _previous_status(previous_url: str) -> Optional[Dict[str, Any]]:
+    """The forecast snapshot the live site is showing now (None if there is no live site yet)."""
+    if not previous_url:
+        return None
+    try:
+        data = _http_get_json(previous_url.rstrip("/") + "/data/status.json", timeout=30)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def forecasts_loaded(status: Dict[str, Any]) -> Tuple[int, int]:
+    """(forecasts that loaded, forecasts asked for) across every campsite and model."""
+    models = [m for c in status.get("campsites") or [] for m in (c.get("models") or {}).values()]
+    return sum(1 for m in models if isinstance(m, dict) and m.get("status") == "ok"), len(models)
+
+
+def _hours_since(iso: Any) -> Optional[float]:
+    try:
+        when = datetime.fromisoformat(str(iso))
+        return (datetime.now(timezone.utc) - when).total_seconds() / 3600 if when.tzinfo else None
+    except ValueError:
+        return None
+
+
+def keep_live_copy(new: Dict[str, Any], live: Optional[Dict[str, Any]], max_live_age_h: float) -> Optional[str]:
+    """Reason to keep the live page instead of publishing `new`, or None to publish.
+
+    Weather services have busy spells where many requests fail. Publishing then would replace a
+    complete forecast with gaps (whole campsites blank), so the live page stays up while it is
+    reasonably fresh; the next hourly check tries again. Once the live page is older than
+    `max_live_age_h`, the new build is published even if partial, since old data is worse.
+    """
+    if not live:
+        return None
+    new_ok, total = forecasts_loaded(new)
+    live_ok, _ = forecasts_loaded(live)
+    age = _hours_since(live.get("fetched_at"))
+    if new_ok < live_ok and age is not None and age < max_live_age_h:
+        return (
+            f"only {new_ok} of {total} forecasts loaded, the live page has {live_ok}; "
+            f"keeping the live page ({age:.1f} h old) and trying again at the next check"
+        )
+    return None
 
 
 def _localise_images(overview: Dict[str, Any], satellite: Any, sat_dir: Path) -> int:
@@ -77,17 +124,25 @@ def build_static_site(
     previous_url: str = "",
     refresh_hours: int = 3,
 ) -> Dict[str, Any]:
-    """Fetch everything once and write a self-contained site to `out_dir`."""
+    """Fetch everything once and write a self-contained site to `out_dir`.
+
+    Writes nothing (and returns published=False) when the fresh forecasts are worse than the
+    live page's; see keep_live_copy.
+    """
     out = Path(out_dir)
     data_dir = out / "data"
     sat_dir = data_dir / "sat"
-    sat_dir.mkdir(parents=True, exist_ok=True)
 
     for rec in _previous_rainfall(previous_url):
         if isinstance(rec, dict) and rec.get("date"):
             service.storage.upsert_imd_rainfall("Chamoli", rec, rec.get("fetched_at") or "previous build")
 
     status = service.refresh(mode="live", notify=False)
+    loaded, asked = forecasts_loaded(status)
+    reason = keep_live_copy(status, _previous_status(previous_url), max_live_age_h=2 * refresh_hours)
+    if reason:
+        return {"published": False, "reason": reason, "fetched_at": status.get("fetched_at"), "forecasts_loaded": f"{loaded}/{asked}"}
+    sat_dir.mkdir(parents=True, exist_ok=True)
 
     overview: Dict[str, Any] = {"error": "Satellite check is not enabled"}
     images = 0
@@ -113,8 +168,10 @@ def build_static_site(
     (out / ".nojekyll").write_text("", encoding="utf-8")  # serve files as-is (no Jekyll processing)
 
     return {
+        "published": True,
         "out": str(out),
         "fetched_at": status.get("fetched_at"),
+        "forecasts_loaded": f"{loaded}/{asked}",
         "overall_level": status.get("overall_level"),
         "satellite_images": images,
     }

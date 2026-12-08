@@ -445,6 +445,83 @@ class TestOpenMeteoPoliteness(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual(sleeps, [2.0, 15.0])  # Retry-After first, then the default back-off
 
+    def test_retries_busy_server_and_network_timeouts_but_not_bad_requests(self):
+        import urllib.error
+        from snow_watch import providers
+
+        calls, sleeps = [], []
+        original_get, original_sleep = providers._http_get_json, providers.time.sleep
+        failures = [
+            urllib.error.HTTPError("u", 503, "Service Unavailable", {}, None),
+            urllib.error.URLError(TimeoutError("_ssl.c:994: The handshake operation timed out")),
+        ]
+
+        def flaky(url, timeout=12):
+            calls.append(url)
+            if failures:
+                raise failures.pop(0)
+            return {"ok": True}
+
+        providers._http_get_json = flaky
+        providers.time.sleep = sleeps.append
+        try:
+            self.assertEqual(providers._get_json_polite("https://api.open-meteo.com/v1/forecast?x"), {"ok": True})
+            self.assertEqual((len(calls), sleeps), (3, [5.0, 15.0]))
+
+            calls.clear(), sleeps.clear()
+            failures.append(urllib.error.HTTPError("u", 400, "Bad Request", {}, None))
+            with self.assertRaises(urllib.error.HTTPError):  # a bad request won't get better by waiting
+                providers._get_json_polite("https://api.open-meteo.com/v1/forecast?x")
+            self.assertEqual((len(calls), sleeps), (1, []))
+        finally:
+            providers._http_get_json, providers.time.sleep = original_get, original_sleep
+
+
+def _snapshot(ok: int, failed: int, hours_old: float = 0.0) -> dict:
+    from datetime import timezone
+
+    when = (datetime.now(timezone.utc) - timedelta(hours=hours_old)).isoformat()
+    models = {f"m{i}": {"status": "ok" if i < ok else "error"} for i in range(ok + failed)}
+    return {"fetched_at": when, "campsites": [{"models": models}]}
+
+
+class TestKeepLiveCopy(unittest.TestCase):
+    def test_partial_build_does_not_replace_a_complete_recent_page(self):
+        from snow_watch.static_site import forecasts_loaded, keep_live_copy
+
+        self.assertEqual(forecasts_loaded(_snapshot(9, 39)), (9, 48))
+        reason = keep_live_copy(_snapshot(9, 39), _snapshot(48, 0, hours_old=3), max_live_age_h=6)
+        self.assertIn("only 9 of 48 forecasts loaded", reason)
+        # publish: as good as the live page, no live page yet, or the live page is too old to keep
+        self.assertIsNone(keep_live_copy(_snapshot(48, 0), _snapshot(48, 0, hours_old=3), max_live_age_h=6))
+        self.assertIsNone(keep_live_copy(_snapshot(48, 0), _snapshot(9, 39, hours_old=1), max_live_age_h=6))
+        self.assertIsNone(keep_live_copy(_snapshot(9, 39), None, max_live_age_h=6))
+        self.assertIsNone(keep_live_copy(_snapshot(9, 39), _snapshot(48, 0, hours_old=7), max_live_age_h=6))
+
+    def test_build_writes_nothing_when_keeping_the_live_page(self):
+        from snow_watch import static_site
+
+        class FailingOpenMeteo:
+            def fetch_all_models(self, campsite, forecast_days=15):
+                return {}
+
+        class FakeIMD:
+            def fetch_advisory(self):
+                return SampleScenarioProvider().generate_imd("clear_window")
+
+        original = static_site._previous_status, static_site._previous_rainfall
+        static_site._previous_status = lambda url: _snapshot(48, 0, hours_old=3)
+        static_site._previous_rainfall = lambda url: []
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                service = SnowWatchService(storage=SnowWatchStorage(db_path=Path(tmp) / "b.db"), open_meteo=FailingOpenMeteo(), imd_provider=FakeIMD())
+                summary = static_site.build_static_site(Path(tmp) / "site", service, None, previous_url="https://example.org/", refresh_hours=3)
+                self.assertFalse(summary["published"])
+                self.assertEqual(summary["forecasts_loaded"], "0/0")
+                self.assertFalse((Path(tmp) / "site").exists())
+        finally:
+            static_site._previous_status, static_site._previous_rainfall = original
+
 
 class TestStaticSite(unittest.TestCase):
     def test_build_writes_page_data_and_local_images(self):

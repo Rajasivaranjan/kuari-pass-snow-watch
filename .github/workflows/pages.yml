@@ -66,7 +66,9 @@ jobs:
     needs: check
     if: needs.check.outputs.build == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    outputs:
+      publish: ${{ steps.site.outputs.publish }}
     steps:
       - uses: actions/checkout@v7
 
@@ -81,15 +83,27 @@ jobs:
         id: pages
         uses: actions/configure-pages@v6
 
+      # If the weather services are having a bad spell and fewer forecasts load than the live page
+      # already has, the build writes nothing and the live page stays up (see keep_live_copy).
       - name: Build the site (fetch forecasts, IMD and satellite data)
-        run: python app.py build-static --out _site --refresh-hours 3 --previous-url "${{ steps.pages.outputs.base_url }}"
+        id: site
+        run: |
+          python app.py build-static --out _site --refresh-hours 3 --previous-url "${{ steps.pages.outputs.base_url }}"
+          if [ -f _site/index.html ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Fewer forecasts loaded than the live page has; kept the live page, the next hourly check will try again"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/upload-pages-artifact@v5
+        if: steps.site.outputs.publish == 'true'
         with:
           path: _site
 
   deploy:
     needs: build
+    if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

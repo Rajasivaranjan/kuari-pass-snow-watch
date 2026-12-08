@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import math
 import os
@@ -167,9 +168,18 @@ def _http_get_json(url: str, headers: Optional[Dict[str, str]] = None, timeout: 
 
 
 # Open-Meteo rate-limits per IP address (shared on cloud CI runners), so keep few requests in
-# flight and back off politely when it answers 429 Too Many Requests.
+# flight and back off politely when it answers 429 Too Many Requests. It also has short busy spells
+# (503 Service Unavailable, TLS handshakes timing out), which are worth waiting out the same way.
 _OPEN_METEO_SLOTS = threading.BoundedSemaphore(4)
 _RETRY_DELAYS_S = (5, 15, 30)
+_RETRY_HTTP_CODES = {429, 500, 502, 503, 504}
+
+
+def _is_transient(exc: BaseException) -> bool:
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in _RETRY_HTTP_CODES
+    # Network trouble: DNS/connect failures, timeouts, TLS handshake timeouts, dropped connections.
+    return isinstance(exc, (urllib.error.URLError, TimeoutError, ConnectionError, ssl.SSLError, http.client.HTTPException))
 
 
 def _get_json_polite(url: str, timeout: int = 25) -> Any:
@@ -177,13 +187,15 @@ def _get_json_polite(url: str, timeout: int = 25) -> Any:
         try:
             with _OPEN_METEO_SLOTS:
                 return _http_get_json(url, timeout=timeout)
-        except urllib.error.HTTPError as exc:
-            if exc.code != 429 or attempt == len(_RETRY_DELAYS_S):
+        except Exception as exc:
+            if not _is_transient(exc) or attempt == len(_RETRY_DELAYS_S):
                 raise
-            try:
-                wait = min(60.0, float(exc.headers.get("Retry-After")))  # type: ignore[union-attr]
-            except (AttributeError, TypeError, ValueError):
-                wait = float(_RETRY_DELAYS_S[attempt])
+            wait = float(_RETRY_DELAYS_S[attempt])
+            if isinstance(exc, urllib.error.HTTPError):
+                try:
+                    wait = min(60.0, float(exc.headers.get("Retry-After")))  # type: ignore[union-attr]
+                except (AttributeError, TypeError, ValueError):
+                    pass
             time.sleep(wait)
     raise RuntimeError("unreachable")
 
