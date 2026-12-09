@@ -40,7 +40,15 @@ COMPARISON_MODELS: List[Tuple[str, str, str]] = [
     ("gem_seamless", "GEM Global (Canada)", "ECCC via Open-Meteo"),
     ("jma_seamless", "JMA GSM (Japan)", "JMA via Open-Meteo"),
     ("meteofrance_seamless", "Météo-France ARPEGE", "Météo-France via Open-Meteo"),
+    # Google DeepMind's AI models. Open-Meteo serves them as ensembles; the mean of all runs gives one
+    # line per model. They have no wind gusts, snow depth or freezing level (WeatherNext 2 also no
+    # feels-like temperature), and averaging many runs smooths out the peaks.
+    ("google_weathernext3_ensemble_mean", "Google WeatherNext 3 (AI, ensemble mean)", "Google DeepMind via Open-Meteo"),
+    ("google_weathernext2_ensemble_mean", "Google WeatherNext 2 (AI, mean of 64 runs)", "Google DeepMind via Open-Meteo"),
 ]
+# Models only available from Open-Meteo's ensemble API rather than the regular forecast API.
+ENSEMBLE_MODEL_IDS = {"google_weathernext3_ensemble_mean", "google_weathernext2_ensemble_mean"}
+ENSEMBLE_API_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 
 DEFAULT_FORECAST_DAYS = 15
 DEFAULT_PAST_DAYS = 7
@@ -383,7 +391,8 @@ class OpenMeteoProvider:
             }
             if past_days > 0:
                 params["past_days"] = str(past_days)
-            url = f"{self.BASE_URL}?{urllib.parse.urlencode(params)}"
+            base = ENSEMBLE_API_URL if model_id in ENSEMBLE_MODEL_IDS else self.BASE_URL
+            url = f"{base}?{urllib.parse.urlencode(params)}"
             try:
                 payload = _get_json_polite(url)
                 if isinstance(payload, dict) and payload.get("error"):

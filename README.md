@@ -20,8 +20,12 @@ A multi-model Himalayan snow condition monitor and alert console for the **Kuari
   ECMWF IFS 0.25° (`ecmwf_ifs025`), NOAA GFS Seamless (`gfs_seamless`), DWD ICON Seamless (`icon_seamless`).
 - **Comparison models** (shown in the forecast grids only, never used for alerts):
   ECMWF IFS HRES at its full ~9 km resolution (`ecmwf_ifs`), ECMWF's AI model AIFS (`ecmwf_aifs025_single`; no snow
-  depth or gusts), GEM (`gem_seamless`, Canada), JMA (`jma_seamless`, Japan), Météo-France ARPEGE (`meteofrance_seamless`).
-  Their horizons differ (Météo-France ~4 days, ICON ~7, GEM/JMA ~10, ECMWF models/GFS ~15); missing days show as "—".
+  depth or gusts), GEM (`gem_seamless`, Canada), JMA (`jma_seamless`, Japan), Météo-France ARPEGE (`meteofrance_seamless`),
+  and Google DeepMind's AI models WeatherNext 3 (`google_weathernext3_ensemble_mean`) and WeatherNext 2
+  (`google_weathernext2_ensemble_mean`). Open-Meteo serves the WeatherNext models from its ensemble API
+  (`ensemble-api.open-meteo.com/v1/ensemble`); the app uses the mean of all runs (64 for WeatherNext 2), which has no gusts,
+  snow depth or freezing level and smooths out peaks.
+  Their horizons differ (Météo-France ~4 days, ICON ~7, GEM/JMA ~10, ECMWF models/GFS/WeatherNext ~15); missing days show as "—".
 - **15-day forecast + last 7 days.** Each request adds `past_days=7`; the response is split at midnight IST, so daily
   totals cover whole local days; the alert windows look ahead from the current hour. Past days are *model estimates of what fell*,
   not measurements. Daily totals are summed from hourly values so every model's day runs midnight-to-midnight IST

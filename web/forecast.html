@@ -113,16 +113,19 @@
       <details class="about">
         <summary>About this forecast</summary>
         <div class="about-body">
-          <p><strong>Where the numbers come from.</strong> Eight forecasts from global weather models, supplied by Open-Meteo:
+          <p><strong>Where the numbers come from.</strong> Ten forecasts from global weather models, supplied by Open-Meteo:
             ECMWF (European) in three forms (the standard 25 km version, its sharper 9 km version and ECMWF's AI model), GFS (American),
-            GEM (Canadian), JMA (Japanese), ICON (German) and Météo-France (French). Each one is asked for the exact spot and altitude
-            of the campsite.</p>
+            GEM (Canadian), JMA (Japanese), ICON (German), Météo-France (French), and Google DeepMind's AI models WeatherNext 3 and
+            WeatherNext 2. Each one is asked for the exact spot and altitude of the campsite.</p>
+          <p><strong>Google WeatherNext.</strong> Google runs each WeatherNext model many times with slightly different starting
+            conditions; the numbers here are the average of those runs (64 for WeatherNext 2). Averaging smooths the peaks, so a heavy
+            snow day can look lighter than in a single model. They don't give wind gusts, snow depth or the freezing level.</p>
           <p><strong>Days.</strong> Each day runs midnight to midnight, India time (IST). Today's total includes hours that have already passed.</p>
           <p><strong>Average and totals.</strong> The Average row is the mean of the models that cover the whole day. Its total adds up those
             daily averages. "Available days" counts the days a model covers completely. A dash means no complete day of data. Zero means the
             amount rounds to zero.</p>
           <p><strong>How far ahead.</strong> Models reach different distances: Météo-France about 4 days, ICON about 7, GEM and JMA about 10,
-            the ECMWF models and GFS about 15. Beyond a week, treat any forecast as a rough guide.</p>
+            the ECMWF models, GFS and WeatherNext about 15. Beyond a week, treat any forecast as a rough guide.</p>
           <p><strong>Recent snowfall</strong> is what the same models estimate already fell. It is not a measurement at the campsite and
             not an old forecast. Cross-check it with the <a href="#satellite">satellite images</a>.</p>
           <p><strong>Safety alerts</strong> (Conditions tab) are worked out from the standard European (ECMWF 25 km), American and German models.</p>
@@ -234,7 +237,7 @@
 
     <footer class="foot">
       <span id="footUpdated">—</span>
-      <span>Forecasts: Open-Meteo (ECMWF 25 km · 9 km · AI · GFS · GEM · JMA · ICON · Météo-France) · Warnings: IMD · Times in IST</span>
+      <span>Forecasts: Open-Meteo (ECMWF 25 km · 9 km · AI · GFS · GEM · JMA · ICON · Météo-France · Google WeatherNext 3 · 2) · Warnings: IMD · Times in IST</span>
       <button id="settingsBtn" class="link-btn" type="button">⚙ Alert settings</button>
     </footer>
   </div>

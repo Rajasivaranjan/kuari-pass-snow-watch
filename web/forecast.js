@@ -11,6 +11,8 @@ const MODEL_META = {
   jma_seamless: { short: "JMA", origin: "Japanese", order: 6 },
   icon_seamless: { short: "ICON", origin: "German", order: 7 },
   meteofrance_seamless: { short: "Météo-France", origin: "French", order: 8 },
+  google_weathernext3_ensemble_mean: { short: "WeatherNext 3", origin: "Google · AI model", order: 9 },
+  google_weathernext2_ensemble_mean: { short: "WeatherNext 2", origin: "Google · AI, older", order: 10 },
 };
 const TABS = ["forecast", "hourly", "conditions", "satellite", "map"];
 const ROUTE_ORDER = ["karchi_base", "akhrotghetta_gulling", "khullara", "kuari_pass_summit", "tali", "gorson_auli"];
@@ -77,7 +79,7 @@ function precipType(a) {
   return "mix";
 }
 const shortName = (c) => c.name.split(" / ")[0].replace(" Campsite", "").replace(" Forest Camp", "");
-const NUM_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight"];
+const NUM_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 const numWord = (n) => NUM_WORDS[n] || String(n);
 
 function fmtCm(v) {

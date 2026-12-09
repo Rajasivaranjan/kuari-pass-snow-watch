@@ -477,6 +477,36 @@ class TestOpenMeteoPoliteness(unittest.TestCase):
             providers._http_get_json, providers.time.sleep = original_get, original_sleep
 
 
+class TestWeatherNextModels(unittest.TestCase):
+    def test_weathernext_uses_the_ensemble_api_and_never_drives_alerts(self):
+        from snow_watch import providers
+
+        ids = [m[0] for m in providers.COMPARISON_MODELS]
+        for model in ("google_weathernext3_ensemble_mean", "google_weathernext2_ensemble_mean"):
+            self.assertIn(model, ids)
+            self.assertNotIn(model, providers.CORE_MODEL_IDS)
+
+        urls = []
+        original = providers._get_json_polite
+
+        def capture(url, timeout=25):
+            urls.append(url)
+            raise OSError("offline in tests")
+
+        providers._get_json_polite = capture
+        try:
+            site = CAMPSITE_BY_ID["kuari_pass_summit"]
+            om = providers.OpenMeteoProvider()
+            mf = om.fetch_model(site, "google_weathernext3_ensemble_mean", "WN3", "Google")
+            om.fetch_model(site, "ecmwf_ifs025", "ECMWF", "ECMWF")
+        finally:
+            providers._get_json_polite = original
+        self.assertEqual(mf.status, "error")  # a failure is reported, not raised
+        self.assertTrue(urls[0].startswith("https://ensemble-api.open-meteo.com/v1/ensemble?"), urls[0])
+        self.assertIn("models=google_weathernext3_ensemble_mean", urls[0])
+        self.assertTrue(urls[1].startswith("https://api.open-meteo.com/v1/forecast?"), urls[1])
+
+
 def _snapshot(ok: int, failed: int, hours_old: float = 0.0) -> dict:
     from datetime import timezone
 
