@@ -346,6 +346,40 @@ const IMD_LEVELS = {
   UNKNOWN: { icon: "⚪", word: "Unavailable", meaning: "couldn't reach IMD" },
 };
 
+const IMD_RANK = { GREEN: 0, YELLOW: 1, ORANGE: 2, RED: 3 };
+
+// The most serious colour in IMD's 5-day district outlook from today on, so a warning for tomorrow
+// or later shows at the top of the page, not only on the Conditions tab.
+function imdOutlook() {
+  const d = state.data || {};
+  const imd = d.imd || {};
+  const district = imd.district || "Chamoli";
+  const today = todayKey();
+  // Days before today drop out: a copy built yesterday still lists yesterday as IMD's Day 1.
+  const days = (Array.isArray(d.imd_extras?.warnings) ? d.imd_extras.warnings : []).filter(
+    (w) => w && w.date && w.date >= today && w.color in IMD_RANK
+  );
+  if (!days.length) {
+    // No outlook (simulated mode, or IMD's warning pages unreachable): today's colour only.
+    const L = IMD_LEVELS[imd.alert_color] || IMD_LEVELS.UNKNOWN;
+    const color = imd.alert_color in IMD_LEVELS ? imd.alert_color : "UNKNOWN";
+    return { color, text: `${L.icon} IMD ${L.word}: ${color === "GREEN" ? `no warning for ${district}` : L.meaning}`, title: "" };
+  }
+  const when = (date, first = true) =>
+    date === today ? "today" : date === addDays(today, 1) ? `tomorrow (${dayLabel(date)})` : `${first ? "on " : ""}${dayLabel(date)}`;
+  const title = days
+    .map((w) => `${dayLabel(w.date)}: ${IMD_LEVELS[w.color].word}${w.hazards?.length ? `, ${w.hazards.join(", ")}` : ""}`)
+    .join("\n");
+  const worst = Math.max(...days.map((w) => IMD_RANK[w.color]));
+  if (worst === 0) return { color: "GREEN", text: `🟢 IMD: no warnings for ${district} in the next ${days.length} days`, title };
+  const top = days.filter((w) => IMD_RANK[w.color] === worst);
+  const color = top[0].color;
+  const L = IMD_LEVELS[color];
+  const hazards = [...new Set(top.flatMap((w) => w.hazards || []))].join(", ");
+  const dates = top.length <= 2 ? top.map((w, i) => when(w.date, i === 0)).join(" and ") : `${when(top[0].date)} and ${top.length - 1} more days`;
+  return { color, text: hazards ? `${L.icon} IMD ${L.word}: ${hazards} ${dates}` : `${L.icon} IMD ${L.word} alert ${dates}`, title };
+}
+
 function depthWords(cm) {
   // Same thresholds as the alert engine's wording (snow_watch/alerts.py describe_snow_depth_plain)
   if (cm < 2) return "little or no snow";
@@ -434,11 +468,12 @@ function renderHero(v) {
   }
 
   // IMD status chip (details on the Conditions tab)
-  const imd = state.data.imd || {};
-  const L = IMD_LEVELS[imd.alert_color] || IMD_LEVELS.UNKNOWN;
+  const outlook = imdOutlook();
   const imdChip = $("imdChip");
   imdChip.hidden = false;
-  imdChip.textContent = `${L.icon} IMD ${L.word}: ${imd.alert_color === "GREEN" ? `no warning for ${imd.district || "Chamoli"}` : L.meaning} ›`;
+  imdChip.className = `imd-chip ${outlook.color}`;
+  imdChip.textContent = `${outlook.text} ›`;
+  imdChip.title = outlook.title;
 
   const m = v.report.metrics || {};
   const coldest = have.reduce((b, a) => (isNum(a.tmin) && (!b || a.tmin < b.tmin) ? a : b), null);

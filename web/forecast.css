@@ -175,6 +175,9 @@ h2 { margin: 0; font-size: 1.12rem; letter-spacing: -0.01em; }
 .imd-chip { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); }
 .imd-chip:hover { text-decoration: none; border-color: var(--accent); }
 .imd-chip[hidden] { display: none; }
+.imd-chip.YELLOW { background: var(--warn-bg); color: var(--warn); border-color: currentColor; }
+.imd-chip.ORANGE { background: var(--warn-bg); color: var(--serious); border-color: currentColor; }
+.imd-chip.RED { background: var(--bad-bg); color: var(--bad); border-color: currentColor; }
 .hero-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .tile { background: var(--surface-2); border-radius: 12px; padding: 11px 13px; }
 .tile-label { font-size: 0.74rem; color: var(--muted); font-weight: 600; }
