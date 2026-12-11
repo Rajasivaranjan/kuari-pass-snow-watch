@@ -20,12 +20,18 @@ from snow_watch.satellite import (
     TILE_NORTH,
     TILE_WEST,
     SatelliteService,
+    S1_GRID_PX,
     analyse_ndsi_tile,
     decode_paletted_png,
+    decode_png,
+    encode_png_rgba,
     parse_cmr_hls,
+    parse_pc_s1_search,
     parse_pc_s2_search,
     scl_shares,
     scl_status,
+    wet_snow_map,
+    wet_snow_stats,
 )
 from snow_watch.server import SnowWatchHandler
 from snow_watch.service import SnowWatchService
@@ -353,6 +359,170 @@ class TestSentinel2(unittest.TestCase):
             sat.image("S2", "photo", "", "S2A_MSIL2A_20990101T000000_R001_T00AAA_20990101T000000")  # not a known scene
         with self.assertRaises(ValueError):
             sat.image("S2", "photo", "", "../../etc/passwd")
+
+
+# --------------------------------------------------------------------------- Sentinel-1 radar
+def _filtered_png(width, height, color_type, channels, rows, filters=None):
+    """Encode an 8-bit PNG of any colour type, with a PNG filter type per row (default 0)."""
+    def paeth(a, b, c):
+        p = a + b - c
+        pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+        return a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+
+    stride, raw, prev = width * channels, bytearray(), bytes(width * channels)
+    for y, row in enumerate(rows):
+        f = (filters or [0] * height)[y]
+        out = bytearray()
+        for x in range(stride):
+            a = row[x - channels] if x >= channels else 0
+            b = prev[x]
+            c = prev[x - channels] if x >= channels else 0
+            out.append((row[x] - {0: 0, 1: a, 2: b, 3: (a + b) >> 1, 4: paeth(a, b, c)}[f]) & 255)
+        raw += bytes([f]) + out
+        prev = bytes(row)
+
+    def chunk(t, body):
+        return struct.pack(">I", len(body)) + t + body + struct.pack(">I", zlib.crc32(t + body) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, color_type, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", zlib.compress(bytes(raw))) + chunk(b"IEND", b"")
+
+
+def _grey_alpha(width, height, grey, alpha=255):
+    return _filtered_png(width, height, 4, 2, [bytes([grey, alpha]) * width for _ in range(height)], [4] * height)
+
+
+def _grid(values, alphas=None):
+    """Rows of grey levels -> the (width, height, grey, alpha) grid wet_snow_map takes."""
+    h, w = len(values), len(values[0])
+    flat = bytes(v for row in values for v in row)
+    alpha = bytes(a for row in alphas for a in row) if alphas else b"\xff" * len(flat)
+    return w, h, flat, alpha
+
+
+def _s1_feature(item_id, when, orbit, ring, direction="ascending"):
+    return {"id": item_id, "geometry": {"type": "Polygon", "coordinates": [ring]},
+            "properties": {"datetime": when, "platform": "sentinel-1d", "sat:relative_orbit": orbit, "sat:orbit_state": direction}}
+
+
+FULL_RING = [[79.3, 30.2], [79.9, 30.2], [79.9, 30.8], [79.3, 30.8], [79.3, 30.2]]
+CAMPS_NOT_SW_RING = [[79.6, 30.2], [79.9, 30.2], [79.9, 30.8], [79.3, 30.8], [79.3, 30.46], [79.42, 30.46], [79.6, 30.2]]  # misses the SW corner only
+SW_ONLY_RING = [[79.3, 30.2], [79.5, 30.2], [79.5, 30.42], [79.3, 30.42], [79.3, 30.2]]
+EAST_RING = [[79.65, 30.2], [79.9, 30.2], [79.9, 30.8], [79.65, 30.8], [79.65, 30.2]]  # misses the camps
+S1_NEW = "S1D_IW_GRDH_1SDV_20261205T124652_20261205T124717_005770_00B19B_rtc"
+S1_63 = "S1D_IW_GRDH_1SDV_20261201T004238_20261201T004303_005704_00AF61_rtc"
+S1_63_SW = "S1D_IW_GRDH_1SDV_20261201T004303_20261201T004328_005704_00AF61_rtc"
+S1_165 = "S1D_IW_GRDH_1SDV_20261208T003431_20261208T003456_005806_00B2E5_rtc"
+S1_REF_EARLY = "S1D_IW_GRDH_1SDV_20261006T124653_20261006T124718_004895_0094F0_rtc"
+S1_REF_MID = "S1D_IW_GRDH_1SDV_20261018T124653_20261018T124718_005070_009978_rtc"
+S1_SEARCH = {"features": [
+    _s1_feature(S1_63_SW, "2026-12-01T00:43:16Z", 63, SW_ONLY_RING, "descending"),
+    _s1_feature(S1_NEW, "2026-12-05T12:47:04.689750Z", 129, FULL_RING),
+    _s1_feature(S1_63, "2026-12-01T00:42:51Z", 63, CAMPS_NOT_SW_RING, "descending"),
+    _s1_feature(S1_165, "2026-12-08T00:34:43Z", 165, EAST_RING, "descending"),
+    _s1_feature("../../etc/passwd", "2026-12-09T00:00:00Z", 129, FULL_RING),
+]}
+S1_REF_SEARCH = {"features": [
+    _s1_feature(S1_REF_EARLY, "2026-10-06T12:47:05Z", 129, FULL_RING),
+    _s1_feature(S1_REF_MID, "2026-10-18T12:47:05Z", 129, FULL_RING),
+]}
+
+
+class TestSentinel1(unittest.TestCase):
+    def test_decodes_grey_alpha_and_rgb_pngs_with_every_filter(self):
+        rows = [bytes((x * 37 + y * 11) & 255 for x in range(10)) for y in range(5)]
+        for color_type, channels in ((4, 2), (2, 3), (6, 4), (0, 1)):
+            width = 10 // channels
+            data = _filtered_png(width, 5, color_type, channels, [r[: width * channels] for r in rows], [0, 1, 2, 3, 4])
+            w, h, ch, got = decode_png(data)
+            self.assertEqual((w, h, ch), (width, 5, channels))
+            self.assertEqual(got, [r[: width * channels] for r in rows])
+
+    def test_rgba_encoder_round_trips(self):
+        pixels = bytes([37, 99, 235, 210, 0, 0, 0, 0] * 6)
+        w, h, ch, rows = decode_png(encode_png_rgba(4, 3, pixels))
+        self.assertEqual((w, h, ch, b"".join(rows)), (4, 3, 4, pixels))
+        with self.assertRaises(ValueError):
+            encode_png_rgba(4, 4, pixels)
+
+    def test_wet_snow_needs_a_3_db_drop_and_skips_shadow_and_gaps(self):
+        # grey 128 = -10 dB VV / -17 dB VH; grey 85 = 5 dB darker; grey 20 = radar shadow (-22.6 dB)
+        ref_vv = _grid([[128] * 6, [128] * 6, [20] + [128] * 5, [128] * 6])
+        ref_vh = _grid([[128] * 6] * 4)
+        cur = _grid([[85, 85, 85, 128, 128, 128]] * 4, alphas=[[255] * 6] * 3 + [[0] + [255] * 5])
+        valid, wet = wet_snow_map(cur, cur, ref_vv, ref_vh)
+        self.assertEqual(valid[2 * 6], 0)  # shadow in the reference
+        self.assertEqual(valid[3 * 6], 0)  # no radar data on this pass
+        self.assertEqual(sum(valid), 22)
+        # the 3x3 smoothing: column 2 still averages -3.3 dB (wet), column 3 only -1.7 dB (dry)
+        self.assertEqual([wet[6 + x] for x in range(6)], [1, 1, 1, 0, 0, 0])
+        unchanged, none = wet_snow_map(ref_vv, ref_vh, ref_vv, ref_vh)
+        self.assertEqual(sum(none), 0)
+        with self.assertRaises(ValueError):
+            wet_snow_map(_grid([[1, 2]]), cur, ref_vv, ref_vh)
+
+    def test_wet_snow_stats_per_camp(self):
+        w, h = S1_GRID_PX
+        valid = bytearray([1]) * (w * h)
+        wet = bytearray(w * h)
+        for y in range(h):
+            for x in range(int(0.42 * w)):  # west of about 79.576 E is wet: summit, Tali, Gorson
+                wet[y * w + x] = 1
+        st = wet_snow_stats(valid, wet, w, h)
+        self.assertEqual(st["camps"]["kuari_pass_summit"]["status"], "wet")
+        self.assertEqual(st["camps"]["gorson_auli"]["wet_pct"], 100.0)
+        self.assertEqual(st["camps"]["karchi_base"]["status"], "no_wet")
+        self.assertEqual(st["region"]["status"], "wet")
+        # mostly unusable ground (steep slopes): say we can't tell, never "no wet snow"
+        st = wet_snow_stats(bytearray(w * h), bytearray(w * h), w, h)
+        self.assertEqual(st["camps"]["khullara"], {"wet_pct": None, "valid_pct": 0.0, "status": "unknown"})
+        self.assertIsNone(st["region"]["wet_pct"])
+
+    def test_search_keeps_passes_that_see_every_camp(self):
+        passes = parse_pc_s1_search(S1_SEARCH)
+        self.assertEqual([p["id"] for p in passes], [S1_NEW, S1_63])  # 165 misses the camps; SW slice dropped
+        new, older = passes
+        self.assertEqual((new["date"], new["time_ist"], new["pass"], new["platform"], new["orbit"]), ("2026-12-05", "18:17", "evening", "Sentinel-1D", 129))
+        self.assertTrue(new["covers_view"])
+        self.assertEqual((older["pass"], older["direction"], older["covers_view"]), ("morning", "descending", False))
+
+    def test_service_compares_with_october_on_the_same_orbit(self):
+        fetched = []
+        cur_png, ref_png = _grey_alpha(*S1_GRID_PX, 85), _grey_alpha(*S1_GRID_PX, 128)
+
+        def fake_fetch(url):
+            fetched.append(url)
+            if "stac/v1/search" in url:
+                return json.dumps(S1_REF_SEARCH if "datetime=2026-10-01" in url else S1_SEARCH).encode()
+            if "/item/bbox/" in url and ".png" in url:
+                return ref_png if "item=S1D_IW_GRDH_1SDV_202610" in url else cur_png
+            if "/item/bbox/" in url and ".jpg" in url:
+                return b"\xff\xd8\xff\xe0jpeg"
+            raise OSError(url)
+
+        sat = SatelliteService(fetch_bytes=fake_fetch, post_json=lambda url, payload: {})
+        passes = sat.sentinel1_scenes()
+        self.assertEqual(passes[0]["reference"], {"id": S1_REF_MID, "date": "2026-10-18", "time_ist": "18:17"})
+        self.assertEqual(passes[0]["wet_snow"]["camps"]["khullara"]["status"], "wet")
+        self.assertEqual(passes[0]["snow_url"], f"/api/satellite/image?source=S1&kind=snow&item={S1_NEW}")
+        self.assertIsNone(passes[1]["reference"])  # no October pass on orbit 63: no wet-snow map
+        self.assertIsNone(passes[1]["snow_url"])
+        renders = [u for u in fetched if "/item/bbox/" in u]
+        self.assertEqual(len(renders), 4)  # VV + VH for the pass and for its reference
+        self.assertTrue(all("asset_as_band=true" in u and "resampling=average" in u for u in renders))
+        n = len(fetched)
+        sat.sentinel1_scenes()  # cached
+        self.assertEqual(len(fetched), n)
+
+        data, ctype = sat.image("S1", "snow", "", S1_NEW)
+        self.assertEqual((ctype, data[:4]), ("image/png", b"\x89PNG"))
+        self.assertEqual(sat.image("S1", "photo", "", S1_63)[1], "image/jpeg")
+        with self.assertRaises(ValueError):
+            sat.image("S1", "snow", "", S1_63)  # no wet-snow map for that pass
+        with self.assertRaises(ValueError):
+            sat.image("S1", "photo", "", S1_165)  # not a pass we listed
+        with self.assertRaises(ValueError):
+            sat.image("S1", "photo", "", "../../etc/passwd")
 
 
 # --------------------------------------------------------------------------- service + HTTP

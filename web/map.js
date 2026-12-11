@@ -1,6 +1,7 @@
 /* Kuari Pass Snow Watch — Map tab.
  * Esri basemaps + red campsite flags + the actual recent satellite pictures on top
- * (Sentinel-2 10 m from Microsoft Planetary Computer, daily NOAA/NASA views from NASA GIBS).
+ * (Sentinel-2 10 m and Sentinel-1 radar from Microsoft Planetary Computer, daily NOAA/NASA views
+ * from NASA GIBS).
  * Depends on Leaflet 1.9.4 (vendored in /vendor/leaflet). Exposes window.SnowMap. */
 (function () {
   "use strict";
@@ -12,12 +13,15 @@
   };
   const ESRI_ATTR = 'Basemap © <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>, Maxar, Earthstar Geographics, and the GIS User Community';
   const PC_TILE = "https://planetarycomputer.microsoft.com/api/data/v1/item/tiles/WebMercatorQuad/{z}/{x}/{y}@1x.jpg";
+  const PC_TILE_PNG = PC_TILE.replace("@1x.jpg", "@1x.png");
   const PC_ATTR = 'Sentinel-2: contains modified Copernicus Sentinel data, via <a href="https://planetarycomputer.microsoft.com/" target="_blank" rel="noopener noreferrer">Microsoft Planetary Computer</a>';
+  const S1_ATTR = 'Sentinel-1: contains modified Copernicus Sentinel data, terrain-corrected (RTC), via <a href="https://planetarycomputer.microsoft.com/" target="_blank" rel="noopener noreferrer">Microsoft Planetary Computer</a>';
   const GIBS_TILE = "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/{layer}/default/{date}/{matrix}/{z}/{y}/{x}.{ext}";
   const GIBS_ATTR = 'Daily view: <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener noreferrer">NASA GIBS</a> (ESDIS)';
   // Only request satellite tiles around the trek (the Sentinel-2 tile 44RLU covers all of this).
   const OVERLAY_BOUNDS = [[30.25, 79.3], [30.73, 79.95]];
   const S2_ID_RE = /^S2[A-D]_MSIL2A_\d{8}T\d{6}_R\d{3}_T[0-9A-Z]{5}_\d{8}T\d{6}$/;
+  const S1_ID_RE = /^S1[A-D]_IW_GRDH_1S[DS][VH]_\d{8}T\d{6}_\d{8}T\d{6}_\d{6}_[0-9A-F]{6}_rtc$/;
   const PREFIX_RE = /^(VIIRS_NOAA20|VIIRS_NOAA21|MODIS_Aqua|MODIS_Terra)$/;
   const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -70,15 +74,26 @@
     for (const sc of (sat && sat.sentinel2) || []) {
       if (!S2_ID_RE.test(sc.id || "") || !DATE_RE.test(sc.date || "")) continue;
       const when = fmt(sc.date);
-      out.push({ key: `s2:${sc.id}:photo`, label: `Sentinel-2 · ${when} · natural colour (10 m)`, kind: "s2", item: sc.id, mode: "photo", date: sc.date, when });
-      out.push({ key: `s2:${sc.id}:snow`, label: `Sentinel-2 · ${when} · snow in blue (10 m)`, kind: "s2", item: sc.id, mode: "snow", date: sc.date, when });
+      out.push({ key: `s2:${sc.id}:photo`, label: `Sentinel-2 · ${when} · natural colour (10 m)`, kind: "s2", item: sc.id, mode: "photo", date: sc.date, when, group: "Sentinel-2 (sharp, needs clear sky)" });
+      out.push({ key: `s2:${sc.id}:snow`, label: `Sentinel-2 · ${when} · snow in blue (10 m)`, kind: "s2", item: sc.id, mode: "snow", date: sc.date, when, group: "Sentinel-2 (sharp, needs clear sky)" });
+    }
+    for (const sc of (sat && sat.sentinel1) || []) {
+      if (!S1_ID_RE.test(sc.id || "") || !DATE_RE.test(sc.date || "")) continue;
+      const when = fmt(sc.date);
+      const group = "Sentinel-1 radar (sees through cloud)";
+      const extra = { kind: "s1", item: sc.id, date: sc.date, when, pass: sc.pass, group };
+      if (sc.snow_url && sc.wet_snow) {
+        out.push({ ...extra, key: `s1:${sc.id}:wet`, label: `Sentinel-1 · ${when} · wet snow in blue`, mode: "wet", url: sc.snow_url, refWhen: sc.reference ? fmt(sc.reference.date) : "" });
+      }
+      out.push({ ...extra, key: `s1:${sc.id}:radar`, label: `Sentinel-1 · ${when} · radar picture`, mode: "radar" });
     }
     const days = ((sat && sat.daily) || []).filter((d) => d.available && PREFIX_RE.test(d.satellite || "") && DATE_RE.test(d.date || ""));
     const latest = days[days.length - 1];
     if (latest) {
       const when = fmt(latest.date);
-      out.push({ key: `gibs:${latest.satellite}:${latest.date}:photo`, label: `Daily view · ${when} · ${latest.satellite_label || latest.satellite} (≈375 m)`, kind: "gibs", prefix: latest.satellite, date: latest.date, mode: "photo", when });
-      out.push({ key: `gibs:${latest.satellite}:${latest.date}:snow`, label: `Daily snow map · ${when} (500 m)`, kind: "gibs", prefix: latest.satellite, date: latest.date, mode: "snow", when });
+      const group = "Daily view (blurry, every day)";
+      out.push({ key: `gibs:${latest.satellite}:${latest.date}:photo`, label: `Daily view · ${when} · ${latest.satellite_label || latest.satellite} (≈375 m)`, kind: "gibs", prefix: latest.satellite, date: latest.date, mode: "photo", when, group });
+      out.push({ key: `gibs:${latest.satellite}:${latest.date}:snow`, label: `Daily snow map · ${when} (500 m)`, kind: "gibs", prefix: latest.satellite, date: latest.date, mode: "snow", when, group });
     }
     return out;
   }
@@ -91,6 +106,17 @@
         : `?collection=sentinel-2-l2a&item=${encodeURIComponent(opt.item)}&assets=visual&asset_bidx=visual%7C1,2,3&nodata=0`;
       return L.tileLayer(PC_TILE + q, {
         bounds: OVERLAY_BOUNDS, minZoom: 8, maxZoom: 18, maxNativeZoom: 14, attribution: PC_ATTR, opacity: st.opacity,
+      });
+    }
+    if (opt.kind === "s1" && opt.mode === "wet") {
+      // Our own wet-snow map, computed for exactly the Sentinel-2 view box.
+      const b = st.ctx.satellite.s2_box;
+      return L.imageOverlay(opt.url, [[b.min_lat, b.min_lon], [b.max_lat, b.max_lon]], { attribution: S1_ATTR, opacity: st.opacity });
+    }
+    if (opt.kind === "s1") {
+      const q = `?collection=sentinel-1-rtc&item=${encodeURIComponent(opt.item)}&expression=10*log10(vv)&asset_as_band=true&rescale=-25,5&resampling=average`;
+      return L.tileLayer(PC_TILE_PNG + q, {
+        bounds: OVERLAY_BOUNDS, minZoom: 8, maxZoom: 18, maxNativeZoom: 14, attribution: S1_ATTR, opacity: st.opacity,
       });
     }
     const photo = opt.mode === "photo";
@@ -159,7 +185,8 @@
       <label class="ctl"><span class="ctl-label">Recent satellite picture on top</span>
         <select id="mapOverlay" ${loading ? "disabled" : ""}>
           <option value="">None (base map only)</option>
-          ${opts.map((o) => `<option value="${esc(o.key)}" ${o.key === st.overlayKey ? "selected" : ""}>${esc(o.label)}</option>`).join("")}
+          ${[...new Set(opts.map((o) => o.group))].map((g) => `<optgroup label="${esc(g)}">${opts.filter((o) => o.group === g)
+            .map((o) => `<option value="${esc(o.key)}" ${o.key === st.overlayKey ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</optgroup>`).join("")}
         </select>${loading ? `<span class="fine">Loading satellite pictures…</span>` : ""}</label>
       <label class="ctl"><span class="ctl-label">Picture opacity <b id="mapOpacityVal">${Math.round(st.opacity * 100)}%</b></span>
         <input id="mapOpacity" type="range" min="0" max="100" step="5" value="${Math.round(st.opacity * 100)}"></label>
@@ -194,6 +221,8 @@
     let what = "Showing the Esri base map only. Esri's satellite base map is a mosaic of older pictures, so it does not show today's snow.";
     if (opt && opt.kind === "s2" && opt.mode === "photo") what = `Showing the real Sentinel-2 picture from <b>${esc(opt.when)}</b> (10 m). Snow and cloud both look white. Slide the opacity down to compare with the older Esri base map.`;
     if (opt && opt.kind === "s2" && opt.mode === "snow") what = `Showing Sentinel-2 from <b>${esc(opt.when)}</b> with <span class="sw-inline" style="background:#22e0ff"></span> snow in bright blue, cloud white, forest green and bare ground brown.`;
+    if (opt && opt.kind === "s1" && opt.mode === "wet") what = `Showing <span class="sw-inline" style="background:#2563eb"></span> wet (melting) snow found by Sentinel-1 radar on <b>${esc(opt.when)}</b>${opt.refWhen ? `, compared with a snow-free pass on ${esc(opt.refWhen)}` : ""}. Radar sees through cloud but not dry, powdery snow, so no blue does not mean no snow.`;
+    if (opt && opt.kind === "s1" && opt.mode === "radar") what = `Showing the Sentinel-1 radar picture from <b>${esc(opt.when)}</b> (${opt.pass === "morning" ? "early-morning" : "evening"} pass, through any cloud). Bright = rough ground or slopes facing the satellite; dark = smooth ground, water or wet snow.`;
     if (opt && opt.kind === "gibs" && opt.mode === "photo") what = `Showing the daily NASA/NOAA picture from <b>${esc(opt.when)}</b>. It is blurry (about 375 m) but taken every day.`;
     if (opt && opt.kind === "gibs" && opt.mode === "snow") what = `Showing the daily snow map from <b>${esc(opt.when)}</b>: yellow to red squares (500 m) are snow the satellite could see. No colour means no snow <i>or</i> hidden by cloud.`;
     el.innerHTML = `<span><svg width="14" height="18" viewBox="0 0 26 34" aria-hidden="true"><rect x="3" y="2" width="2.2" height="31" fill="#2b2b2b"/><path d="M5.2 3 L23 7.5 L5.2 13.5 Z" fill="#e0221b"/></svg> Campsite (click for details)</span>

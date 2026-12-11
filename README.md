@@ -47,6 +47,15 @@ A multi-model Himalayan snow condition monitor and alert console for the **Kuari
 - **Daily views, ~500 m** (NASA GIBS): NOAA-20 / NOAA-21 VIIRS, then Aqua / Terra MODIS as fallbacks. The NDSI
   snow-cover tile is decoded with the standard library to label each campsite *snow / no snow / hidden by cloud*.
 - **Landsat 8/9, 30 m** (NASA HLS via GIBS, scenes found through NASA CMR): about every 8 days.
+- **Sentinel-1 radar, wet snow** (Planetary Computer `sentinel-1-rtc`, terrain-corrected backscatter): sees
+  through cloud and in the dark, a pass about every 4 days (~06:10 or ~18:10 IST). Only passes whose footprint
+  covers all six campsites are kept. Each pass is compared with the October pass on the same orbit (nearest
+  15 Oct, as the snow-free reference). Following Nagler & Rott (2016, simplified), the mean drop in VV and VH
+  backscatter, smoothed over 3 x 3 pixels of about 76 m, of 3 dB or more marks **wet (melting) snow**. Radar
+  shadow and layover in the reference are left out. The result is a wet-snow share for the area and for about
+  1 km around each campsite, plus a blue overlay. Dry, cold snow is nearly invisible to C-band radar, so the app
+  always says "no wet snow", never "no snow". Frozen ground can also lower the backscatter, so dawn passes are
+  less reliable than evening ones.
 
 ## The Web Page
 
@@ -56,11 +65,12 @@ A multi-model Himalayan snow condition monitor and alert console for the **Kuari
 - **Hourly**: the next 72 hours, and the estimated freezing line vs. the campsite.
 - **Conditions**: the IMD warning and 5-day outlook, our alerts with what to do, the packing list, estimated snow
   on the ground, IMD's Joshimath forecast, measured rainfall and recent official alerts.
-- **Satellite**: a models-vs-satellites cross-check per campsite, Sentinel-2 snow maps, daily NASA/NOAA pictures
-  and Landsat scenes.
+- **Satellite**: a models-vs-satellites cross-check per campsite, Sentinel-2 snow maps, Sentinel-1 radar wet-snow
+  maps, daily NASA/NOAA pictures and Landsat scenes.
 - **Map**: an Esri base map (satellite or topographic) with a red flag and label on every campsite, the campsite
   order, and the latest real satellite picture on top (Sentinel-2 at 10 m in natural colour or "snow in blue",
-  or the daily NASA/NOAA view and snow map), with an opacity slider to compare with the base map.
+  Sentinel-1 "wet snow in blue" or the radar picture, or the daily NASA/NOAA view and snow map), with an
+  opacity slider to compare with the base map.
   Uses [Leaflet 1.9.4](https://leafletjs.com/) (BSD-2), vendored in `web/vendor/leaflet/` (files match the
   official SRI hashes). Esri basemap tiles are free for non-commercial use with attribution; check
   [Esri's terms](https://www.esri.com/en-us/legal/terms/full-master-agreement) before any commercial use.
@@ -160,7 +170,7 @@ To try a build locally: `python3 app.py build-static --out _site`, then serve `_
 | :--- | :--- | :--- |
 | GET | `/api/status` | Latest snapshot: per-campsite models (15-day `daily`, 7-day `past_daily`, 96 h `hourly`), alerts, IMD warning, `imd_extras` |
 | POST | `/api/refresh` | Fetch now (`{"mode": "live"}` or `{"mode": "simulated", "scenario": "..."}`) |
-| GET | `/api/satellite` | Daily satellite views, Sentinel-2 scenes with per-campsite snow/cloud %, Landsat scenes |
+| GET | `/api/satellite` | Daily satellite views, Sentinel-2 scenes with per-campsite snow/cloud %, Sentinel-1 passes with per-campsite wet-snow %, Landsat scenes |
 | GET | `/api/satellite/image?source=…&kind=photo\|snow&date=…\|item=…` | Cached, allow-listed image proxy (fixed boxes only) |
 | GET / POST | `/api/rules` | Alert thresholds and notification settings |
 | GET | `/api/alerts`, `/api/history`, `/api/campsites`, `/api/health` | As before |
@@ -170,8 +180,8 @@ To try a build locally: `python3 app.py build-static --out _site`, then serve `_
 - Some Indian government servers (e.g. `sachet.ndma.gov.in`) send an incomplete TLS certificate chain. When the
   default trust store cannot verify one, the app retries with certifi or Homebrew's OpenSSL CA bundle. Certificate
   verification is never turned off.
-- External services are cached in memory (IMD pages 20 min–3 h, satellite analyses 20 min–24 h, Sentinel-2 images
-  until evicted) to keep requests polite.
+- External services are cached in memory (IMD pages 20 min–3 h, satellite analyses 20 min–24 h, Sentinel-2 and
+  Sentinel-1 images and wet-snow maps until evicted) to keep requests polite.
 
 ## Running Tests
 ```bash

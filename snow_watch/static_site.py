@@ -105,7 +105,7 @@ def _localise_images(overview: Dict[str, Any], satellite: Any, sat_dir: Path) ->
             day["snow_url"] = localise(day.get("snow_url"))
             if not day["photo_url"]:
                 day.update({"available": False, "status": "no_image"})
-    for key in ("sentinel2", "hls"):
+    for key in ("sentinel2", "sentinel1", "hls"):
         kept = []
         for scene in overview.get(key) or []:
             scene["photo_url"] = localise(scene.get("photo_url"))

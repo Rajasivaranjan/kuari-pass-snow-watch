@@ -1239,6 +1239,11 @@ function markerLabels(camps, box, selectedId, onlySelected = false) {
 
 const S2_WORDS = { snow: "snow", patchy: "patchy snow", no_snow: "no snow", cloud: "cloud", unknown: "can't tell (deep shadow)" };
 const S2_ICONS = { snow: "❄️", patchy: "🌨️", no_snow: "🟫", cloud: "☁️", unknown: "·" };
+// Sentinel-1 radar sees wet (melting) snow only; dry, cold snow is nearly invisible to it.
+const S1_WORDS = { wet: "wet snow", some_wet: "some wet snow", no_wet: "no wet snow", unknown: "can't tell (steep slopes)" };
+const S1_ICONS = { wet: "💧", some_wet: "💧", no_wet: "◦", unknown: "·" };
+const S1_PASS = { morning: "early-morning pass", evening: "evening pass" };
+const s1Pct = (cv) => (cv.status === "wet" || cv.status === "some_wet" ? ` (${Math.round(cv.wet_pct)}%)` : "");
 
 function satelliteSummary(p, campId, name) {
   const parts = [];
@@ -1256,6 +1261,13 @@ function satelliteSummary(p, campId, name) {
   }
   const cloudy = got.filter((d) => d.status === "cloudy").map((d) => dayLabel(d.date, { short: true }));
   if (cloudy.length) parts.push(`Cloud hid the ground on ${esc(cloudy.join(", "))}, often while snow was falling.`);
+  const s1 = (p.sentinel1 || []).find((sc) => sc.wet_snow?.camps?.[campId] && sc.wet_snow.camps[campId].status !== "unknown");
+  if (s1) {
+    const c = s1.wet_snow.camps[campId];
+    parts.push(c.status === "no_wet"
+      ? `Sentinel-1 radar on ${esc(dayLabel(s1.date))} found <strong>no wet snow</strong> around ${esc(name)}. Radar can't see dry, powdery snow, so that doesn't rule out snow.`
+      : `Sentinel-1 radar on ${esc(dayLabel(s1.date))} found <strong>${esc(S1_WORDS[c.status])}</strong> on about ${Math.round(c.wet_pct)}% of the ground around ${esc(name)}: snow that was melting or holding water.`);
+  }
   return parts.length ? parts.join(" ") : "No clear satellite pictures of these days yet.";
 }
 
@@ -1283,6 +1295,9 @@ function renderSatellite(v) {
   const s2Mode = state.s2Mode || "snow";
   const s2 = Array.isArray(p.sentinel2) ? p.sentinel2 : [];
   const s2ByDate = Object.fromEntries(s2.map((sc) => [sc.date, sc]));
+  const s1 = Array.isArray(p.sentinel1) ? p.sentinel1 : [];
+  const s1ByDate = Object.fromEntries([...s1].reverse().map((sc) => [sc.date, sc])); // newest pass wins a shared date
+  const s1Mode = state.s1Mode || "wet";
 
   // ---- cross-check table for the selected camp
   const modelByDate = Object.fromEntries(v.past.avg.concat(v.fc.avg).map((a) => [a.date, a]));
@@ -1294,7 +1309,10 @@ function renderSatellite(v) {
     const sc = s2ByDate[d.date];
     const sv = sc?.camps?.[campId];
     const sharp = sv ? `${S2_ICONS[sv.status]} ${S2_WORDS[sv.status]}${sv.status === "snow" || sv.status === "patchy" ? ` (${Math.round(sv.snow_pct)}%)` : ""}` : sc ? "no reading" : "<span class=\"muted\">no pass</span>";
-    return `<tr><td>${esc(dayLabel(d.date, { todayAware: true }))}</td><td class="num">${esc(model)}</td><td>${esc(daily)}</td><td>${sharp}</td></tr>`;
+    const rc = s1ByDate[d.date];
+    const rv = rc?.wet_snow?.camps?.[campId];
+    const radar = rv ? `${S1_ICONS[rv.status]} ${S1_WORDS[rv.status]}${s1Pct(rv)}` : rc ? "no reading" : "<span class=\"muted\">no pass</span>";
+    return `<tr><td>${esc(dayLabel(d.date, { todayAware: true }))}</td><td class="num">${esc(model)}</td><td>${esc(daily)}</td><td>${sharp}</td><td>${radar}</td></tr>`;
   }).join("");
 
   // ---- Sentinel-2 (10 m)
@@ -1315,6 +1333,31 @@ function renderSatellite(v) {
             <span class="fine">${esc(sc.platform)} · ${esc(sc.time_ist)} IST · ${daysAgo(sc.date)}</span></figcaption></figure>`;
       }).join("")}</div>`
     : `<p class="alert-none">No Sentinel-2 picture of the area in the last 12 days.</p>`;
+
+  // ---- Sentinel-1 radar (wet snow, through cloud)
+  const s1Html = s1.length
+    ? `<div class="sharp-grid s2">${s1.map((sc) => {
+        const ws = sc.wet_snow;
+        const chips = ws ? camps.map((c) => {
+          const cv = ws.camps?.[c.id];
+          if (!cv) return "";
+          return `<span class="camp-chip ${cv.status}${c.id === campId ? " sel" : ""}">${S1_ICONS[cv.status]} ${esc(shortName(c))}${s1Pct(cv)}</span>`;
+        }).join("") : "";
+        const showWet = s1Mode === "wet" && sc.snow_url;
+        const region = ws?.region;
+        const chip = region && region.wet_pct != null
+          ? `<span class="chip-s ${region.wet_pct >= 5 ? "info" : "muted"}">${region.wet_pct < 1 ? "almost no" : `${Math.round(region.wet_pct)}% of the area`} wet snow</span>`
+          : `<span class="chip-s muted">${ws ? "no usable ground" : "no snow-free pass to compare with yet"}</span>`;
+        return `<figure class="sat-card sharp"><div class="sat-img-wrap s2 radar">
+            <img class="sat-img" src="${esc(sc.photo_url)}" alt="Sentinel-1 radar picture of the trek area on ${esc(longDate(sc.date))}" loading="lazy" width="760" height="705">
+            ${showWet ? `<img class="sat-img over wet" src="${esc(sc.snow_url)}" alt="" loading="lazy" width="760" height="705">` : ""}
+            ${markersSvg(camps, p.s2_box, campId)}${markerLabels(camps, p.s2_box, campId)}</div>
+          <figcaption><b>${esc(longDate(sc.date))}</b>
+            ${chip}
+            <span class="camp-chips">${chips}</span>
+            <span class="fine">${esc(sc.platform)} · ${esc(sc.time_ist)} IST, ${esc(S1_PASS[sc.pass] || "pass")} · ${daysAgo(sc.date)}${sc.reference ? ` · compared with ${esc(dayLabel(sc.reference.date))}` : ""}${sc.covers_view ? "" : " · dark edge: outside this pass"}</span></figcaption></figure>`;
+      }).join("")}</div>`
+    : `<p class="alert-none">No Sentinel-1 radar pass over the trek in the last 2 weeks.</p>`;
 
   // ---- daily views (500 m)
   const cards = p.daily.map((d) => {
@@ -1354,10 +1397,10 @@ function renderSatellite(v) {
     : `<p class="alert-none">No Landsat scene has been processed for the trek in the last 3 weeks.</p>`;
 
   root.innerHTML = `<div class="card-head"><div><h2>Satellite check</h2>
-      <p class="sub">Real pictures of the Kuari Pass area to cross-check the snow: sharp Sentinel-2 views every few days, plus a daily NASA/NOAA view</p></div></div>
+      <p class="sub">Real pictures of the Kuari Pass area to cross-check the snow: sharp Sentinel-2 views and Sentinel-1 radar every few days, plus a daily NASA/NOAA view</p></div></div>
     <div class="sentences"><p>${satelliteSummary(p, campId, name)}</p></div>
     <h3 class="chart-title">Cross-check for ${esc(name)}: models vs satellites</h3>
-    <div class="table-wrap narrow"><table class="simple"><thead><tr><th>Day</th><th>Models: new snow</th><th>Daily satellite (500 m)</th><th>Sentinel-2 (10 m)</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="table-wrap narrow"><table class="simple"><thead><tr><th>Day</th><th>Models: new snow</th><th>Daily satellite (500 m)</th><th>Sentinel-2 (10 m)</th><th>Sentinel-1 radar</th></tr></thead><tbody>${rows}</tbody></table></div>
 
     <div class="sat-section"><div class="card-head"><div><h3 class="sec-title">Sharp views: Sentinel-2 (10 m)</h3>
       <p class="sub">The sharpest free pictures. A Sentinel-2 satellite passes about every 5 days, around 10:50 IST.</p></div>
@@ -1365,6 +1408,14 @@ function renderSatellite(v) {
       ${s2Mode === "snow" ? `<p class="fine legend-line"><i class="sw" style="background:#22e0ff"></i> snow and ice · <i class="sw" style="background:#fff;border:1px solid var(--border)"></i> cloud · <i class="sw" style="background:#3fa34d"></i> forest and grass · <i class="sw" style="background:#a0603a"></i> bare ground</p>` : `<p class="fine legend-line">In natural colour, snow and cloud both look white. Switch to "Snow in blue" to tell them apart.</p>`}
       ${s2Html}
       <p class="fine">Percentages are the share of the ground the satellite could see (cloud and deep shadow left out) within about half a kilometre of each campsite that ESA's scene classification marks as snow. When most of that area is hidden, the campsite shows as cloud or "can't tell".</p></div>
+
+    <div class="sat-section"><div class="card-head"><div><h3 class="sec-title">Radar views: Sentinel-1 (sees through cloud)</h3>
+      <p class="sub">Radar works through cloud and in the dark. A Sentinel-1 pass comes about every 4 days, near 06:10 or 18:10 IST.</p></div>
+      <div class="seg"><button class="seg-btn ${s1Mode === "wet" ? "active" : ""}" data-s1="wet" type="button">Wet snow in blue</button><button class="seg-btn ${s1Mode === "radar" ? "active" : ""}" data-s1="radar" type="button">Radar only</button></div></div>
+      <p class="fine">${s1Mode === "wet" ? `<span class="sw-inline" style="background:#2563eb"></span> wet (melting) snow. ` : ""}Grey radar picture: bright = rough ground or slopes facing the satellite, dark = smooth ground, water or wet snow.</p>
+      <div class="note-box"><b>What radar can and can't see.</b> Each pass is compared with a snow-free pass from October on the same orbit. Where the radar echo has dropped by 3 dB or more, the snow holds liquid water: it is wet or melting. Dry, cold, powdery snow is almost invisible to this radar, so <i>no blue does not mean no snow</i>. Use Sentinel-2 above for whether snow is lying, and radar for whether it is melting, even on cloudy days. At dawn the snow is usually frozen, and frozen ground can darken the radar a little too, so trust the evening passes more.</div>
+      ${s1Html}
+      <p class="fine">Percentages are the share of the usable ground within about half a kilometre of each campsite that the radar marks as wet snow. Very steep slopes the radar can't see well are left out. Method after Nagler &amp; Rott (2016), simplified: the drop in VV and VH backscatter, averaged and smoothed over about 200 m.</p></div>
 
     <div class="sat-section"><div class="card-head"><div><h3 class="sec-title">Daily views (500 m): NASA / NOAA, last ${p.daily.length - 1} days</h3>
       <p class="sub">One picture a day around midday. Blurrier, but it shows the days in between, including cloudy ones.</p></div>
@@ -1389,6 +1440,10 @@ function renderSatellite(v) {
     state.s2Mode = b.dataset.s2;
     renderSatellite(state.view);
   }));
+  root.querySelectorAll("[data-s1]").forEach((b) => b.addEventListener("click", () => {
+    state.s1Mode = b.dataset.s1;
+    renderSatellite(state.view);
+  }));
 }
 
 /* ---------------- tabs + orchestration ---------------- */
@@ -1411,6 +1466,7 @@ function renderMapTab(v) {
   if (!state.satellite) loadSatellite(); // overlays appear once the satellite list is loaded
   const sat = state.satellite?.ok ? state.satellite.payload : null;
   const s2 = sat?.sentinel2?.[0];
+  const s1 = (sat?.sentinel1 || []).find((sc) => sc.wet_snow);
   const camps = (state.data?.campsites || []).map((r) => {
     const c = r.campsite;
     const fc = deriveView(r).fc;
@@ -1421,10 +1477,15 @@ function renderMapTab(v) {
     const s2line = s2c
       ? `<div>🛰️ Sentinel-2, ${esc(dayLabel(s2.date))}: <b>${esc(S2_WORDS[s2c.status])}${s2c.status === "snow" || s2c.status === "patchy" ? ` (${Math.round(s2c.snow_pct)}%)` : ""}</b></div>`
       : "";
+    const s1c = s1?.wet_snow?.camps?.[c.id];
+    const s1line = s1c && s1c.status !== "unknown"
+      ? `<div>📡 Radar, ${esc(dayLabel(s1.date))}: <b>${esc(S1_WORDS[s1c.status])}${s1Pct(s1c)}</b></div>`
+      : "";
     const popupHtml = `<div class="pop"><b>${esc(shortName(c))}</b>
       <div class="pop-sub">${esc(c.itinerary_day)} · ${c.elevation_m.toLocaleString("en-IN")} m (${c.elevation_ft.toLocaleString("en-IN")} ft)</div>
       <div>❄️ Next 7 days: <b>${week.length ? (total < 0.5 ? "no new snow" : `about ${fmtCm(total)} cm`) : "—"}</b></div>
       ${s2line}
+      ${s1line}
       <div class="pop-actions"><button type="button" data-select-camp="${esc(c.id)}" data-tab="forecast">Forecast ›</button><button type="button" data-select-camp="${esc(c.id)}" data-tab="satellite">Satellite ›</button><button type="button" data-select-camp="${esc(c.id)}" data-tab="map">Select</button></div></div>`;
     return { id: c.id, name: c.name, short: shortName(c), elev: `${c.elevation_m.toLocaleString("en-IN")} m`, lat: c.latitude, lon: c.longitude, popupHtml };
   });
