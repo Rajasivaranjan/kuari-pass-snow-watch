@@ -379,7 +379,8 @@ def evaluate_campsite_alerts(
                 title=f"Freezing-Line Drop & Ice Risk at {campsite.name}",
                 message=(
                     f"0°C freezing level drops to {metrics.min_freezing_level_72h_m:.0f} m "
-                    f"(campsite at {campsite.elevation_m} m) with {metrics.max_precip_72h_mm:.1f} mm precip — wet snow/ice transition."
+                    f"(campsite at {campsite.elevation_m} m) with {metrics.max_precip_72h_mm:.1f} mm of rain and snow (as water) "
+                    f"in 72h: expect wet snow turning to ice."
                 ),
                 gear_advice="Beware black ice on shaded oak/rhododendron sections and dawn Khullara climbs; keep microspikes accessible.",
                 triggered_at=ts,
@@ -427,7 +428,7 @@ def evaluate_campsite_alerts(
                 title=f"ECMWF / GFS / ICON Forecast Divergence ({metrics.model_spread_72h_cm:.1f} cm spread)",
                 message=(
                     f"Models disagree on 72h snowfall at {campsite.name}: "
-                    + ", ".join(f"{k.split('_')[0].upper()}={v:.1f}cm" for k, v in metrics.per_model_72h_snow_cm.items())
+                    + ", ".join(f"{k.split('_')[0].upper()} {v:.1f} cm" for k, v in metrics.per_model_72h_snow_cm.items())
                     + ". Monitor next 12h model run."
                 ),
                 gear_advice="Prepare for the upper-bound snow scenario and re-check forecast before leaving Joshimath/Karchi.",

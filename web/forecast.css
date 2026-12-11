@@ -226,7 +226,7 @@ h2 { margin: 0; font-size: 1.12rem; letter-spacing: -0.01em; }
 .grid td .v.light { background: var(--light-bg); color: var(--light-ink); font-weight: 600; }
 .grid td .v.moderate { background: var(--mod-bg); color: var(--mod-ink); font-weight: 700; }
 .grid td .v.heavy { background: var(--heavy-bg); color: var(--heavy-ink); font-weight: 700; }
-.grid td .r { display: block; font-size: 0.68rem; color: var(--rain-ink); }
+.grid td .r { display: block; font-size: 0.68rem; color: var(--rain-ink); white-space: nowrap; }
 .grid td .na { color: var(--muted); }
 .grid td.total, .grid th.total { border-left: 1px solid var(--grid-line); min-width: 64px; }
 .grid td.total b { display: block; font-size: 0.9rem; }
@@ -239,6 +239,7 @@ h2 { margin: 0; font-size: 1.12rem; letter-spacing: -0.01em; }
 .grid-legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 0.75rem; color: var(--text-2); margin-top: 8px; }
 .grid-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .grid-legend .push { margin-left: auto; }
+.grid-legend .units-note { flex-basis: 100%; color: var(--muted); }
 .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .sw.light { background: var(--light-bg); border: 1px solid var(--light-ink); }
 .sw.moderate { background: var(--mod-bg); border: 1px solid var(--mod-ink); }

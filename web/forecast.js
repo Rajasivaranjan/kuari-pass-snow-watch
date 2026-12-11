@@ -87,6 +87,9 @@ function fmtCm(v) {
   if (v < 0.05) return "0";
   return v < 10 ? v.toFixed(1).replace(/\.0$/, "") : Math.round(v).toString();
 }
+/** Rain (and IMD's measured water) is in mm, snow in cm, as weather services report them. */
+const fmtMm = fmtCm;
+const UNITS_NOTE = "Snow in cm, rain in mm (as IMD reports it). The water in 1 mm of rain would make about 0.7 cm of fresh snow.";
 function fmtDeg(v) {
   if (!isNum(v)) return "—";
   const r = Math.round(v);
@@ -533,9 +536,12 @@ function renderDayChart(el, t, metric, kind) {
       let valRow = "";
       if (metric === "snow") {
         const anyTrace = a.n > 0 && a.per.some((p) => (p.v?.snowfall_sum_cm ?? 0) >= 0.05);
-        const unit = colW >= 60 ? " cm" : "";
+        // Always a unit; the words "snow" / "rain" only where the column has room for them.
         const rainy = a.n > 0 && a.snow < 0.5 && ["rain", "mix"].includes(precipType(a));
-        const txt = a.n === 0 ? "—" : a.snow >= 0.5 ? `${fmtCm(a.snow)}${unit}` : rainy ? (colW >= 60 ? `${Math.round(a.rain)} mm rain` : "rain") : anyTrace ? "trace" : "Dry";
+        const txt = a.n === 0 ? "—"
+          : a.snow >= 0.5 ? `${colW >= 84 ? "snow " : ""}${fmtCm(a.snow)} cm`
+          : rainy ? `${colW >= 62 ? "rain " : ""}${fmtMm(a.rain)} mm`
+          : anyTrace ? "trace" : "Dry";
         valRow = `<text x="${cx}" y="${baseY + 17}" text-anchor="middle" class="${a.n && a.snow >= 0.5 ? "val" : "ax"}"${rainy ? ' style="fill:var(--rain-ink);font-weight:600"' : ""}>${txt}</text>`;
       }
       const icon = a.n ? weatherIcon(a.code, a.snow, a.rain) : "";
@@ -609,9 +615,10 @@ function renderDayChart(el, t, metric, kind) {
         ? [{ label: "Average low / high", value: `${fmtDeg(a.tmin)} / ${fmtDeg(a.tmax)}`, strong: true },
            ...a.per.map((p) => ({ label: `${p.m.meta.short}`, value: p.v ? `${fmtDeg(p.v.temp_min_c)} / ${fmtDeg(p.v.temp_max_c)}` : "—" }))]
         : [{ label: "Average snow", value: `${fmtCm(a.snow)} cm`, strong: true },
+           ...(isNum(a.rain) && a.rain >= 0.5 ? [{ label: "Average rain", value: `${fmtMm(a.rain)} mm`, strong: true }] : []),
            ...a.per.map((p) => ({
              label: p.m.meta.short,
-             value: p.v ? `${fmtCm(p.v.snowfall_sum_cm)} cm${(p.v.rain_sum_mm ?? 0) >= 0.5 ? ` + ${Math.round(p.v.rain_sum_mm)} mm rain` : ""}` : "—",
+             value: p.v ? `snow ${fmtCm(p.v.snowfall_sum_cm)} cm${(p.v.rain_sum_mm ?? 0) >= 0.5 ? ` · rain ${fmtMm(p.v.rain_sum_mm)} mm` : ""}` : "—",
            }))];
       return head + tipRows(rows);
     });
@@ -626,7 +633,7 @@ function renderGrid(el, t, metric, rain, kind) {
   }
   const heavy = Number(state.data?.rules?.heavy_snow_24h_cm) || 15;
   const tk = todayKey();
-  const head = `<thead><tr><th class="rowh">Weather model<small>${metric === "temp" ? "Low / high · °C" : `Snowfall · cm${rain ? " (rain mm)" : ""}`}</small></th>${t.dates
+  const head = `<thead><tr><th class="rowh">Weather model<small>${metric === "temp" ? "Low / high · °C" : `Snow in cm${rain ? " · (rain in mm)" : ""}`}</small></th>${t.dates
     .map((d) => `<th class="${d === tk ? "today" : ""}">${d === tk ? "Today" : dayLabel(d, { short: true })}<b>${esc(dayLabel(d, { dateOnly: true }))}</b></th>`)
     .join("")}<th class="total">Total<small>Available days</small></th></tr></thead>`;
 
@@ -635,13 +642,13 @@ function renderGrid(el, t, metric, rain, kind) {
     if (metric === "temp") return `<td><span class="v has">${fmtDeg(tmin)} / ${fmtDeg(tmax)}</span></td>`;
     const shown = isNum(snow) ? Number(fmtCm(snow)) : 0; // classify the number people see
     const cls = shown <= 0 ? "" : shown >= heavy ? "heavy" : shown >= 5 ? "moderate" : "light";
-    const r = rain && isNum(rainMm) && rainMm >= 0.1 ? `<span class="r">(${rainMm < 10 ? rainMm.toFixed(1).replace(/\.0$/, "") : Math.round(rainMm)})</span>` : "";
+    const r = rain && isNum(rainMm) && rainMm >= 0.1 ? `<span class="r">(${fmtMm(rainMm)} mm)</span>` : "";
     return `<td><span class="v ${cls}">${fmtCm(snow)}</span>${r}</td>`;
   };
   const totalCell = (snowTotal, rainTotal, tmin, tmax, days) => {
     if (!days) return `<td class="total"><b>—</b><small>0 days</small></td>`;
     const main = metric === "temp" ? `${fmtDeg(tmin)} / ${fmtDeg(tmax)}` : fmtCm(snowTotal);
-    const r = metric !== "temp" && rain && rainTotal >= 0.1 ? ` <span class="r">(${Math.round(rainTotal)})</span>` : "";
+    const r = metric !== "temp" && rain && rainTotal >= 0.1 ? ` <span class="r">(${fmtMm(rainTotal)} mm)</span>` : "";
     return `<td class="total"><b>${main}${r}</b><small>${days} day${days === 1 ? "" : "s"}</small></td>`;
   };
   const rows = t.rows
@@ -660,7 +667,7 @@ function renderLegend(el, metric, rain) {
   const heavy = Number(state.data?.rules?.heavy_snow_24h_cm) || 15;
   el.innerHTML = metric === "temp"
     ? `<span>Coldest night / warmest afternoon, °C</span><span class="push">— Data unavailable</span>`
-    : `<span><i class="sw light"></i>Light snow · under 5 cm</span><span><i class="sw moderate"></i>Moderate · 5–${fmtCm(heavy)} cm</span><span><i class="sw heavy"></i>Heavy snow · ${fmtCm(heavy)}+ cm</span>${rain ? "<span>(Rain in brackets, mm)</span>" : ""}<span class="push">— Data unavailable</span>`;
+    : `<span><i class="sw light"></i>Light snow · under 5 cm</span><span><i class="sw moderate"></i>Moderate · 5–${fmtCm(heavy)} cm</span><span><i class="sw heavy"></i>Heavy snow · ${fmtCm(heavy)}+ cm</span>${rain ? "<span>Rain in brackets, in mm</span>" : ""}<span class="push">— Data unavailable</span><span class="units-note">${UNITS_NOTE}</span>`;
 }
 
 /* ---------------- plain-language sentences ---------------- */
@@ -750,7 +757,7 @@ function renderForecastTab(v) {
   renderDayChart($("fcChart"), fc, f.metric, "fc");
   $("fcChartNote").textContent = f.metric === "temp"
     ? "Bars run from the average coldest night to the warmest afternoon."
-    : "Bar = average of the models covering that day · thin line = lowest to highest model.";
+    : "Bar = average snow of the models covering that day, in cm · thin line = lowest to highest model · days with rain instead are labelled in mm.";
   renderGrid($("fcGrid"), fc, f.metric, f.rain, "fc");
   renderLegend($("fcLegend"), f.metric, f.rain);
   $("fcSentences").innerHTML = forecastSentences(fc, name).map((s) => `<p>${s}</p>`).join("");
@@ -1132,9 +1139,9 @@ function renderImdExtras(v) {
       <div class="rain-row">${hist
         .map((r) => `<div class="rain-day"><b>${isNum(r.actual_mm) ? `${r.actual_mm} mm` : "—"}</b><span>${esc(dayLabel(r.date))}</span></div>`)
         .join("")}</div>
-      <p class="sentence">Latest: <strong>${isNum(latest.actual_mm) ? `${latest.actual_mm} mm` : "no value"}</strong> for the 24 hours to 08:30 IST on ${esc(dayLabel(latest.date))}${isNum(latest.normal_mm) ? ` (normal for the date: ${latest.normal_mm} mm)` : ""}.
+      <p class="sentence">Latest: <strong>${isNum(latest.actual_mm) ? `${latest.actual_mm} mm of water` : "no value"}</strong> for the 24 hours to 08:30 IST on ${esc(dayLabel(latest.date))}${isNum(latest.normal_mm) ? ` (normal for the date: ${latest.normal_mm} mm)` : ""}.
       ${hist.length < 7 ? "IMD only publishes the latest day, so this list grows as the app keeps checking." : ""}</p>
-      <p class="fine">This is water measured in the valleys; it is not snow depth at the campsites. Source: IMD district-wise rainfall.</p></div>`;
+      <p class="fine">This is water in mm (rain plus melted snow) measured in the valleys, not snow depth at the campsites. The water in 1 mm would make about 0.7 cm of fresh snow. Source: IMD district-wise rainfall.</p></div>`;
   }
   // Judged against the viewer's clock, so a hosted copy built hours ago still shows the right state.
   const nowMs = Date.now();

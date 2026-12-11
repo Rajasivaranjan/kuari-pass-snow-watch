@@ -162,6 +162,12 @@ Details worth knowing:
 * **GPS track as the source of truth** for the route and the campsite positions (11 Dec). The raw KML is kept
   out of git because its descriptions hold recording times; only the converted `web/trail.json` is published.
 * **IMD warning chip looks ahead**, so a Yellow warning for tomorrow shows today.
+* **Units: snow in cm, rain in mm** (the user chose this on 11 Dec over converting everything to one unit).
+  Rule: never show a bare snow or rain number. Snow values carry "cm", rain values carry "mm" (and the word
+  "rain" where there is room), table brackets say "(12 mm)", and wherever both appear the page adds the note
+  "Snow in cm, rain in mm (as IMD reports it). The water in 1 mm of rain would make about 0.7 cm of fresh
+  snow." (0.7 cm per mm is Open-Meteo's ratio, also used by `precipType`.) IMD's measured rainfall is water in
+  mm. Use `fmtCm` for snow and `fmtMm` for rain in `web/forecast.js`.
 * **The map opens on the latest cloud-free Sentinel-2 picture**, not simply the newest (11 Dec was 99.9% cloud
   over the trek while 8 Dec was clear). Snow in blue stays the default view.
 
@@ -190,6 +196,7 @@ Details worth knowing:
 | 11 Dec 2026 | Page versioning, so open tabs and browser caches pick up new code |
 | 11 Dec 2026 | Campsites moved to their GPS positions and heights; project notes started |
 | 11 Dec 2026 | Map opens on the latest cloud-free Sentinel-2 picture; cloud cover shown on every Sentinel-2 option |
+| 11 Dec 2026 | Snow and rain units made consistent: every amount labelled (snow cm, rain mm), units note under the grids |
 
 ## Open items and ideas
 
