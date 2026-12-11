@@ -30,8 +30,8 @@ class TestCampsites(unittest.TestCase):
         ids = {c.id for c in KUARI_PASS_CAMPSITES}
         self.assertEqual(len(KUARI_PASS_CAMPSITES), 6)
         self.assertTrue({"karchi_base", "akhrotghetta_gulling", "khullara", "kuari_pass_summit", "tali", "gorson_auli"}.issubset(ids))
-        self.assertEqual(CAMPSITE_BY_ID["kuari_pass_summit"].elevation_m, 3815)
-        self.assertEqual(CAMPSITE_BY_ID["khullara"].elevation_m, 3350)
+        self.assertEqual(CAMPSITE_BY_ID["kuari_pass_summit"].elevation_m, 3821)
+        self.assertEqual(CAMPSITE_BY_ID["khullara"].elevation_m, 3384)
 
 
 class TestProvidersParsing(unittest.TestCase):

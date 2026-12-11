@@ -21,6 +21,7 @@ from snow_watch.satellite import (
     TILE_WEST,
     SatelliteService,
     S1_GRID_PX,
+    S2_BOX,
     analyse_ndsi_tile,
     decode_paletted_png,
     decode_png,
@@ -463,16 +464,16 @@ class TestSentinel1(unittest.TestCase):
 
     def test_wet_snow_stats_per_camp(self):
         w, h = S1_GRID_PX
+        summit = CAMPSITE_BY_ID["kuari_pass_summit"]
+        sx = (summit.longitude - S2_BOX["min_lon"]) / (S2_BOX["max_lon"] - S2_BOX["min_lon"]) * w
+        sy = (S2_BOX["max_lat"] - summit.latitude) / (S2_BOX["max_lat"] - S2_BOX["min_lat"]) * h
         valid = bytearray([1]) * (w * h)
-        wet = bytearray(w * h)
-        for y in range(h):
-            for x in range(int(0.42 * w)):  # west of about 79.576 E is wet: summit, Tali, Gorson
-                wet[y * w + x] = 1
+        # wet snow within about 1.5 km of the summit only
+        wet = bytearray(1 if (x - sx) ** 2 + (y - sy) ** 2 <= 20 ** 2 else 0 for y in range(h) for x in range(w))
         st = wet_snow_stats(valid, wet, w, h)
-        self.assertEqual(st["camps"]["kuari_pass_summit"]["status"], "wet")
-        self.assertEqual(st["camps"]["gorson_auli"]["wet_pct"], 100.0)
+        self.assertEqual(st["camps"]["kuari_pass_summit"], {"wet_pct": 100.0, "valid_pct": 100.0, "status": "wet"})
         self.assertEqual(st["camps"]["karchi_base"]["status"], "no_wet")
-        self.assertEqual(st["region"]["status"], "wet")
+        self.assertEqual(st["region"]["status"], "no_wet")  # about 1% of the whole view
         # mostly unusable ground (steep slopes): say we can't tell, never "no wet snow"
         st = wet_snow_stats(bytearray(w * h), bytearray(w * h), w, h)
         self.assertEqual(st["camps"]["khullara"], {"wet_pct": None, "valid_pct": 0.0, "status": "unknown"})

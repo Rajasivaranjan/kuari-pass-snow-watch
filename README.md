@@ -6,12 +6,12 @@ A multi-model Himalayan snow condition monitor and alert console for the **Kuari
 
 | Itinerary Day | Campsite / Waypoint | Elevation | Terrain Exposure |
 | :--- | :--- | :--- | :--- |
-| Day 1 & 6 | Karchi / Joshimath Base | 2,370 m (7,776 ft) | Valley |
-| Day 2 | Akhrotghetta / Gulling | 2,820 m (9,252 ft) | Forest |
-| Day 3 | Khullara Campsite | 3,350 m (10,991 ft) | Alpine Meadow |
-| Day 4 (Summit) | Kuari Pass Summit | 3,815 m (12,516 ft) | Exposed Ridge |
-| Day 4 & 5 | Tali Forest Camp | 3,300 m (10,827 ft) | Forest |
-| Day 5 Exit | Gorson Bugyal / Auli | 2,950 m (9,678 ft) | Alpine Meadow |
+| Day 1 & 6 | Karchi / Joshimath Base | 2,259 m (7,411 ft) | Valley |
+| Day 2 | Akhrotghetta / Gulling | 2,842 m (9,324 ft) | Forest |
+| Day 3 | Khullara Campsite | 3,384 m (11,102 ft) | Alpine Meadow |
+| Day 4 (Summit) | Kuari Pass Summit | 3,821 m (12,536 ft) | Exposed Ridge |
+| Day 4 & 5 | Tali Forest Camp | 3,340 m (10,958 ft) | Forest |
+| Day 5 Exit | Gorson Bugyal / Auli | 3,498 m (11,476 ft) | Alpine Meadow |
 
 ## Data Sources
 
