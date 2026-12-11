@@ -8,7 +8,9 @@ those files instead of calling the API.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shutil
 import urllib.parse
 from datetime import datetime, timezone
@@ -19,6 +21,28 @@ from .providers import _http_get_json
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 PAGE_FILES = ("forecast.css", "forecast.js", "map.js", "trail.json")
+VERSIONED_IN_HTML = ("forecast.css", "map.js", "forecast.js")
+
+
+def page_version(web_dir: Path = WEB_DIR) -> str:
+    """Short fingerprint of the page's code, styles and trail: it changes whenever any of them change."""
+    digest = hashlib.sha256()
+    for name in PAGE_FILES + ("forecast.html",):
+        digest.update(name.encode("utf-8") + b"\0" + (web_dir / name).read_bytes())
+    return digest.hexdigest()[:10]
+
+
+def versioned_html(html: str, version: str, config_tag: str) -> str:
+    """Point the page at this build's files.
+
+    GitHub Pages lets browsers reuse files for 10 minutes, and a reload re-checks only the page itself.
+    Without a version in the file names, a browser could run old code (e.g. no trek route) after an update.
+    """
+    for name in VERSIONED_IN_HTML:
+        html = re.sub(rf'\b(src|href)="{re.escape(name)}"', rf'\1="{name}?v={version}"', html)
+    return html.replace('src="config.js"', f'src="config.js?v={config_tag}"')
+
+
 
 
 def _previous_rainfall(previous_url: str) -> list:
@@ -162,9 +186,13 @@ def build_static_site(
     shutil.copytree(WEB_DIR / "vendor", out / "vendor", dirs_exist_ok=True)
     for name in PAGE_FILES:
         shutil.copy2(WEB_DIR / name, out / name)
-    shutil.copy2(WEB_DIR / "forecast.html", out / "index.html")
-    config = {"generated_at": status.get("fetched_at"), "refresh_hours": refresh_hours}
-    (out / "config.js").write_text(f"window.SNOW_WATCH_STATIC = {json.dumps(config)};\n", encoding="utf-8")
+    version = page_version()
+    config = {"generated_at": status.get("fetched_at"), "refresh_hours": refresh_hours, "page_version": version}
+    config_js = f"window.SNOW_WATCH_STATIC = {json.dumps(config)};\n"
+    (out / "config.js").write_text(config_js, encoding="utf-8")
+    config_tag = hashlib.sha256(config_js.encode("utf-8")).hexdigest()[:10]
+    html = versioned_html((WEB_DIR / "forecast.html").read_text(encoding="utf-8"), version, config_tag)
+    (out / "index.html").write_text(html, encoding="utf-8")
     (out / ".nojekyll").write_text("", encoding="utf-8")  # serve files as-is (no Jekyll processing)
 
     return {
@@ -174,4 +202,5 @@ def build_static_site(
         "forecasts_loaded": f"{loaded}/{asked}",
         "overall_level": status.get("overall_level"),
         "satellite_images": images,
+        "page_version": version,
     }

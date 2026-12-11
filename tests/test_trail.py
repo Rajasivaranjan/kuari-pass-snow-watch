@@ -2,7 +2,10 @@ import json
 import unittest
 from pathlib import Path
 
-from snow_watch.static_site import PAGE_FILES, WEB_DIR
+import shutil
+import tempfile
+
+from snow_watch.static_site import PAGE_FILES, WEB_DIR, page_version
 from snow_watch.trail import parse_kml_trail, simplify
 
 KML = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -44,6 +47,16 @@ class TestTrail(unittest.TestCase):
     def test_needs_a_track(self):
         with self.assertRaises(ValueError):
             parse_kml_trail(b'<kml xmlns="http://www.opengis.net/kml/2.2"><Placemark><name>x</name></Placemark></kml>')
+
+    def test_page_version_changes_when_the_trail_changes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            web = Path(tmp)
+            for name in PAGE_FILES + ("forecast.html",):
+                shutil.copy2(Path(WEB_DIR) / name, web / name)
+            before = page_version(web)
+            self.assertEqual(page_version(web), before)
+            (web / "trail.json").write_text('{"tracks": [], "waypoints": []}', encoding="utf-8")
+            self.assertNotEqual(page_version(web), before)
 
     def test_trail_file_ships_with_the_page(self):
         self.assertIn("trail.json", PAGE_FILES)

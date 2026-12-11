@@ -776,6 +776,14 @@ class TestStaticSite(unittest.TestCase):
             html_text = (out / "index.html").read_text()
             self.assertNotIn('src="/', html_text)
             self.assertNotIn('href="/', html_text)
+            # each build names its own code, so browsers never keep running an older copy
+            version = summary["page_version"]
+            for name in ("map.js", "forecast.js", "forecast.css"):
+                self.assertIn(f'"{name}?v={version}"', html_text)
+                self.assertNotIn(f'"{name}"', html_text)
+            self.assertIn('src="config.js?v=', html_text)
+            self.assertIn(f'"page_version": "{version}"', (out / "config.js").read_text())
+            self.assertTrue((out / "trail.json").exists())
 
 
 if __name__ == "__main__":

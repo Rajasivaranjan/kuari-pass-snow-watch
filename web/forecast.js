@@ -1466,7 +1466,7 @@ function renderTab(tab) {
 function loadTrail() {
   if (state.trail !== undefined || state.trailLoading) return;
   state.trailLoading = true;
-  fetch("trail.json")
+  fetch(STATIC?.page_version ? `trail.json?v=${STATIC.page_version}` : "trail.json")
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null)
     .then((t) => {
@@ -1562,11 +1562,28 @@ function currentModeBody() {
     ? { mode: "simulated", scenario: mode.split(":")[1], notify: false }
     : { mode: "live", notify: false };
 }
+// The hosted copy: has a newer version of the page itself (code, styles, trail) been published since this
+// tab loaded? An open tab keeps running its old code, so then the whole page must be reloaded.
+async function newerPagePublished() {
+  if (!STATIC?.page_version) return false;
+  try {
+    const text = await (await fetch(`config.js?t=${Date.now()}`, { cache: "no-store" })).text();
+    const cfg = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+    return Boolean(cfg.page_version) && cfg.page_version !== STATIC.page_version;
+  } catch {
+    return false;
+  }
+}
+
 async function refreshLive(btn, body = { mode: "live", notify: false }) {
   const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = "Updating…";
   if (STATIC) {
+    if (await newerPagePublished()) {
+      location.reload(); // keeps the campsite and tab (they are in the URL)
+      return;
+    }
     // The hosted copy can't fetch on demand; reload the latest published files.
     try {
       await loadStatus();
@@ -1666,6 +1683,15 @@ function init() {
     })
   );
   $("refreshBtn").addEventListener("click", (e) => refreshLive(e.currentTarget));
+  // Coming back to a tab left open for a while: pick up a newer version of the page if one was published.
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", async () => {
+    if (document.hidden) {
+      hiddenAt = Date.now();
+    } else if (STATIC && hiddenAt && Date.now() - hiddenAt > 5 * 60 * 1000 && (await newerPagePublished())) {
+      location.reload();
+    }
+  });
   $("loadLiveBtn").addEventListener("click", (e) => refreshLive(e.currentTarget));
   $("shareBtn").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
