@@ -18,7 +18,7 @@ Last updated: 11 Dec 2026
 | Repository | https://github.com/Rajasivaranjan/kuari-pass-snow-watch (public, branch `main`) |
 | Run locally | `python3 app.py serve`, then open http://127.0.0.1:8765 |
 | Build the hosted copy | `python3 app.py build-static --out _site --refresh-hours 3` |
-| Tests | `python3 -m unittest discover -s tests` (52 tests, all passing on 11 Dec 2026) |
+| Tests | `python3 -m unittest discover -s tests` (54 tests, all passing on 11 Dec 2026) |
 | Replace the trek route | `python3 app.py import-trail path/to/track.kml` (writes `web/trail.json`) |
 | Stack | Python standard library only (server, SQLite, PNG decoding). Plain JavaScript page, Leaflet 1.9.4 vendored |
 
@@ -89,7 +89,10 @@ Route order on the trek: Karchi, Akhrotghetta, Khullara, summit, Tali, Gorson Bu
 * **Daily views, 500 m** (NASA GIBS): VIIRS on NOAA-20 / NOAA-21, then MODIS Aqua / Terra as fallbacks. The NDSI
   snow tile is decoded to say snow / no snow / cloud per camp. Last 7 days.
 * **Sentinel-2, 10 m** (Microsoft Planetary Computer): newest 3 scenes in 12 days that cover the whole view box.
-  ESA's scene classification gives snow and cloud shares within about 500 m of each camp.
+  ESA's scene classification gives snow and cloud shares within about 500 m of each camp. A scene is
+  **cloud-free** (`clear`) when under 5% of the view is cloud (mountain shadow doesn't count). If none of the 3
+  is cloud-free, the latest cloud-free scene from the last 45 days is added (`older_clear`). The catalogue's
+  tile-wide cloud cover (40% or less) pre-filters the candidates and at most 4 are checked over the trek.
 * **Sentinel-1 radar, wet snow** (Planetary Computer `sentinel-1-rtc`), added 11 Dec 2026:
   * Sees through cloud and in the dark. About one pass every 4 days: orbit 63 descending (about 06:12 IST),
     orbits 56 and 129 ascending (about 18:08 and 18:17 IST). Only Sentinel-1D has appeared so far.
@@ -108,7 +111,9 @@ Route order on the trek: Karchi, Akhrotghetta, Khullara, summit, Tali, Gorson Bu
 
 * Esri satellite or topographic base map, a red flag per campsite, and a picture on top, chosen from groups:
   Sentinel-2 (natural colour or snow in blue), Sentinel-1 (wet snow in blue or radar picture), and the latest
-  daily view. Default: the newest Sentinel-2 scene, snow in blue.
+  daily view. Default: the **latest cloud-free** Sentinel-2 scene, snow in blue (falls back to the newest
+  Sentinel-2 scene). Every Sentinel-2 entry shows "cloud-free" or its cloud %, and the legend names any newer
+  cloudy pictures that were skipped.
 * The trek route is the recorded GPS track from `web/trail.json`: main trail Karchi to Auli (16.3 km) plus the
   summit loop (Khullara to Kuari Top 2.8 km, Kuari Top to the ridge 1.7 km, Jhandi Top to Tali 3.0 km), and 39
   trail points. Both can be switched off. If `trail.json` is missing, the map falls back to straight lines
@@ -157,6 +162,8 @@ Details worth knowing:
 * **GPS track as the source of truth** for the route and the campsite positions (11 Dec). The raw KML is kept
   out of git because its descriptions hold recording times; only the converted `web/trail.json` is published.
 * **IMD warning chip looks ahead**, so a Yellow warning for tomorrow shows today.
+* **The map opens on the latest cloud-free Sentinel-2 picture**, not simply the newest (11 Dec was 99.9% cloud
+  over the trek while 8 Dec was clear). Snow in blue stays the default view.
 
 ## Working rules
 
@@ -182,6 +189,7 @@ Details worth knowing:
 | 11 Dec 2026 | Recorded GPS trek route and 39 trail points on the map; `import-trail` command |
 | 11 Dec 2026 | Page versioning, so open tabs and browser caches pick up new code |
 | 11 Dec 2026 | Campsites moved to their GPS positions and heights; project notes started |
+| 11 Dec 2026 | Map opens on the latest cloud-free Sentinel-2 picture; cloud cover shown on every Sentinel-2 option |
 
 ## Open items and ideas
 
@@ -189,8 +197,6 @@ Details worth knowing:
   sachet.ndma.gov.in. On 9 Dec the check showed the app matched SACHET (no active alerts near the trek). The
   website's API `FetchLocationWiseAlerts?lat=&long=&radius=` could query each campsite directly. Waiting for the
   user to describe what they see on SACHET before building it.
-* **Map default overlay** is the newest Sentinel-2 scene even when it is all cloud (11 Dec was). It could prefer
-  the newest mostly clear scene.
 * **Trail on satellite pictures:** the Satellite tab images show camp dots but not the trek route yet.
 * **Simulated demo scenarios** in `providers.py` still use 2,370 m as the base height for their temperature lapse
   rate. Only affects the practice scenarios.

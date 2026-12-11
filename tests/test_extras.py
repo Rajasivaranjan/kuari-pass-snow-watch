@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import struct
 import tempfile
 import unittest
@@ -348,11 +349,12 @@ class TestSentinel2(unittest.TestCase):
             raise OSError(url)
 
         sat = SatelliteService(fetch_bytes=fake_fetch, post_json=fake_post)
-        scenes = sat.sentinel2_scenes()
+        scenes = sat.sentinel2_scenes(today=date(2026, 12, 11))
         self.assertEqual(scenes[0]["camps"]["khullara"]["status"], "snow")
         self.assertEqual(scenes[1]["camps"]["khullara"]["status"], "no_snow")
+        self.assertEqual([sc["clear"] for sc in scenes], [True, True])
         self.assertEqual(len(posts), 2 * 7)  # region + 6 camps per scene
-        sat.sentinel2_scenes()  # cached: no new requests
+        sat.sentinel2_scenes(today=date(2026, 12, 11))  # cached: no new requests
         self.assertEqual(len(posts), 14)
         data, ctype = sat.image("S2", "snow", "", S2_NEW)
         self.assertEqual(ctype, "image/jpeg")
@@ -360,6 +362,45 @@ class TestSentinel2(unittest.TestCase):
             sat.image("S2", "photo", "", "S2A_MSIL2A_20990101T000000_R001_T00AAA_20990101T000000")  # not a known scene
         with self.assertRaises(ValueError):
             sat.image("S2", "photo", "", "../../etc/passwd")
+
+
+class TestLatestClearSentinel2(unittest.TestCase):
+    def _service(self, cloud_by_date):
+        """Scenes on the given dates (newest first in the catalogue), each with this % cloud over the view."""
+        feats = []
+        for day, (cloud, tile_cloud) in cloud_by_date.items():
+            ymd = day.replace("-", "")
+            feats.append({"id": f"S2A_MSIL2A_{ymd}T052211_R062_T44RLU_{ymd}T082102", "bbox": [78.9, 29.7, 80.1, 30.7],
+                          "properties": {"datetime": f"{day}T05:22:11Z", "platform": "sentinel-2a", "eo:cloud_cover": tile_cloud}})
+        checked = set()
+
+        def fake_post(url, feature):
+            day = re.search(r"MSIL2A_(\d{8})", url).group(1)
+            checked.add(day)
+            cloud = next(c for d, (c, _) in cloud_by_date.items() if d.replace("-", "") == day)
+            return _scl_stats([cloud, 100.0 - cloud], [9.0, 5.0])
+
+        fetch = lambda url: json.dumps({"features": feats}).encode()  # noqa: E731
+        return SatelliteService(fetch_bytes=fetch, post_json=fake_post), checked
+
+    def test_adds_the_latest_cloud_free_scene_when_recent_ones_are_cloudy(self):
+        sat, checked = self._service({
+            "2026-12-11": (99.9, 98.8), "2026-12-08": (60.0, 55.0), "2026-12-06": (40.0, 30.0),
+            "2026-11-26": (90.0, 85.0),  # tile mostly cloud: not even checked
+            "2026-11-21": (2.0, 1.5), "2026-11-18": (0.0, 0.0),
+        })
+        scenes = sat.sentinel2_scenes(today=date(2026, 12, 11))
+        self.assertEqual([sc["date"] for sc in scenes], ["2026-12-11", "2026-12-08", "2026-12-06", "2026-11-21"])
+        self.assertEqual([sc["clear"] for sc in scenes], [False, False, False, True])
+        self.assertTrue(scenes[-1]["older_clear"])
+        self.assertNotIn("20261126", checked)
+        self.assertNotIn("20261118", checked)  # stops at the first cloud-free one
+
+    def test_no_extra_scene_when_a_recent_one_is_clear(self):
+        sat, checked = self._service({"2026-12-11": (99.9, 98.8), "2026-12-08": (0.0, 2.2), "2026-11-21": (0.0, 1.5)})
+        scenes = sat.sentinel2_scenes(today=date(2026, 12, 11))
+        self.assertEqual([(sc["date"], sc["clear"]) for sc in scenes], [("2026-12-11", False), ("2026-12-08", True)])
+        self.assertNotIn("20261121", checked)  # older than 12 days and not needed
 
 
 # --------------------------------------------------------------------------- Sentinel-1 radar

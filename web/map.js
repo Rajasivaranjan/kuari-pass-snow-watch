@@ -76,8 +76,11 @@
     for (const sc of (sat && sat.sentinel2) || []) {
       if (!S2_ID_RE.test(sc.id || "") || !DATE_RE.test(sc.date || "")) continue;
       const when = fmt(sc.date);
-      out.push({ key: `s2:${sc.id}:photo`, label: `Sentinel-2 · ${when} · natural colour (10 m)`, kind: "s2", item: sc.id, mode: "photo", date: sc.date, when, group: "Sentinel-2 (sharp, needs clear sky)" });
-      out.push({ key: `s2:${sc.id}:snow`, label: `Sentinel-2 · ${when} · snow in blue (10 m)`, kind: "s2", item: sc.id, mode: "snow", date: sc.date, when, group: "Sentinel-2 (sharp, needs clear sky)" });
+      const cloud = sc.region && isFinite(sc.region.cloud_pct) ? Math.round(sc.region.cloud_pct) : null;
+      const sky = sc.clear ? " · cloud-free" : cloud !== null ? ` · ${cloud}% cloud` : "";
+      const extra = { kind: "s2", item: sc.id, date: sc.date, when, clear: Boolean(sc.clear), cloud, group: "Sentinel-2 (sharp, needs clear sky)" };
+      out.push({ ...extra, key: `s2:${sc.id}:photo`, label: `Sentinel-2 · ${when} · natural colour${sky}`, mode: "photo" });
+      out.push({ ...extra, key: `s2:${sc.id}:snow`, label: `Sentinel-2 · ${when} · snow in blue${sky}`, mode: "snow" });
     }
     for (const sc of (sat && sat.sentinel1) || []) {
       if (!S1_ID_RE.test(sc.id || "") || !DATE_RE.test(sc.date || "")) continue;
@@ -217,8 +220,13 @@
   function renderControls() {
     const box = document.getElementById("mapControls");
     const opts = overlayOptions(st.ctx.satellite);
-    // Default: the newest Sentinel-2 scene with snow shown in blue (falls back to the first picture available)
-    const preferred = (opts.find((o) => o.kind === "s2" && o.mode === "snow") || opts[0] || {}).key || "";
+    // Default: the latest cloud-free Sentinel-2 scene with snow in blue; else the newest Sentinel-2, else anything.
+    const preferred = (
+      opts.find((o) => o.kind === "s2" && o.mode === "snow" && o.clear) ||
+      opts.find((o) => o.kind === "s2" && o.mode === "snow") ||
+      opts[0] ||
+      {}
+    ).key || "";
     if (st.overlayKey === null && opts.length) st.overlayKey = preferred;
     if (st.overlayKey && !opts.find((o) => o.key === st.overlayKey)) st.overlayKey = preferred;
     const loading = !st.ctx.satellite;
@@ -265,12 +273,23 @@
     });
   }
 
+  /** ", the latest cloud-free picture (newer: Thu 11 Dec, 100% cloud)" or ", 40% cloud over the trek". */
+  function s2Sky(opt) {
+    if (!opt.clear) return opt.cloud !== null ? `, ${opt.cloud}% cloud over the trek` : "";
+    const fmt = (st.ctx && st.ctx.fmtDate) || ((d) => d);
+    const newer = ((st.ctx.satellite && st.ctx.satellite.sentinel2) || []).filter((sc) => sc.date > opt.date);
+    if (!newer.length) return ", the latest picture and cloud-free";
+    if (newer.some((sc) => sc.clear)) return ", cloud-free";
+    const cloudy = newer.map((sc) => `${fmt(sc.date)}${sc.region ? `, ${Math.round(sc.region.cloud_pct)}% cloud` : ""}`);
+    return `, the latest cloud-free picture (newer: ${esc(cloudy.join("; "))})`;
+  }
+
   function renderLegend() {
     const el = document.getElementById("mapLegend");
     const opt = overlayOptions(st.ctx.satellite).find((o) => o.key === st.overlayKey);
     let what = "Showing the Esri base map only. Esri's satellite base map is a mosaic of older pictures, so it does not show today's snow.";
-    if (opt && opt.kind === "s2" && opt.mode === "photo") what = `Showing the real Sentinel-2 picture from <b>${esc(opt.when)}</b> (10 m). Snow and cloud both look white. Slide the opacity down to compare with the older Esri base map.`;
-    if (opt && opt.kind === "s2" && opt.mode === "snow") what = `Showing Sentinel-2 from <b>${esc(opt.when)}</b> with <span class="sw-inline" style="background:#22e0ff"></span> snow in bright blue, cloud white, forest green and bare ground brown.`;
+    if (opt && opt.kind === "s2" && opt.mode === "photo") what = `Showing the real Sentinel-2 picture from <b>${esc(opt.when)}</b> (10 m)${s2Sky(opt)}. Snow and cloud both look white. Slide the opacity down to compare with the older Esri base map.`;
+    if (opt && opt.kind === "s2" && opt.mode === "snow") what = `Showing Sentinel-2 from <b>${esc(opt.when)}</b>${s2Sky(opt)}, with <span class="sw-inline" style="background:#22e0ff"></span> snow in bright blue, cloud white, forest green and bare ground brown.`;
     if (opt && opt.kind === "s1" && opt.mode === "wet") what = `Showing <span class="sw-inline" style="background:#2563eb"></span> wet (melting) snow found by Sentinel-1 radar on <b>${esc(opt.when)}</b>${opt.refWhen ? `, compared with a snow-free pass on ${esc(opt.refWhen)}` : ""}. Radar sees through cloud but not dry, powdery snow, so no blue does not mean no snow.`;
     if (opt && opt.kind === "s1" && opt.mode === "radar") what = `Showing the Sentinel-1 radar picture from <b>${esc(opt.when)}</b> (${opt.pass === "morning" ? "early-morning" : "evening"} pass, through any cloud). Bright = rough ground or slopes facing the satellite; dark = smooth ground, water or wet snow.`;
     if (opt && opt.kind === "gibs" && opt.mode === "photo") what = `Showing the daily NASA/NOAA picture from <b>${esc(opt.when)}</b>. It is blurry (about 375 m) but taken every day.`;

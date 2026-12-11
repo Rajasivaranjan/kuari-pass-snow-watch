@@ -59,6 +59,8 @@ TREK_PX = (452, 600)
 S2_BOX = {"min_lat": 30.38, "min_lon": 79.45, "max_lat": 30.62, "max_lon": 79.75}
 S2_PX = (760, 705)  # true ground proportions at 30.5 N
 S2_ID_RE = re.compile(r"^S2[A-D]_MSIL2A_\d{8}T\d{6}_R\d{3}_T[0-9A-Z]{5}_\d{8}T\d{6}$")
+S2_CLEAR_CLOUD_PCT = 5.0  # "cloud-free": under 5% of the view is cloud in ESA's scene classification
+S2_CLEAR_LOOKBACK_DAYS = 45  # how far back to look for a cloud-free picture when the recent ones are cloudy
 S1_ID_RE = re.compile(r"^S1[A-D]_IW_GRDH_1S[DS][VH]_\d{8}T\d{6}_\d{8}T\d{6}_\d{6}_[0-9A-F]{6}_rtc$")
 # Wet-snow analysis grid over S2_BOX: about 76 m per pixel, enough to average away radar speckle.
 S1_GRID_PX = (380, 352)
@@ -541,35 +543,59 @@ class SatelliteService:
         return scenes
 
     # -- 10 m Sentinel-2 (Planetary Computer)
-    def sentinel2_scenes(self, days: int = 12, keep: int = 3) -> List[Dict[str, Any]]:
+    def sentinel2_scenes(self, days: int = 12, keep: int = 3, today: Optional[date_cls] = None) -> List[Dict[str, Any]]:
+        """The newest `keep` scenes of the last `days` days, plus the latest cloud-free one if all of those are cloudy.
+
+        Every scene gets `clear` (under 5% cloud over the view). An older cloud-free scene added from the last
+        45 days is marked `older_clear`, so the map always has a picture of the ground to open on.
+        """
         now = time.monotonic()
         with self._lock:
             if self._s2 and now - self._s2[0] < self._s2[1]:
                 return self._s2[2]
-        end = datetime.now(IST).date() + timedelta(days=1)
-        start = end - timedelta(days=days + 1)
+        today = today or datetime.now(IST).date()
+        end = today + timedelta(days=1)
+        start = end - timedelta(days=S2_CLEAR_LOOKBACK_DAYS + 1)
         params = {
             "collections": "sentinel-2-l2a",
             "bbox": f"{S2_BOX['min_lon']},{S2_BOX['min_lat']},{S2_BOX['max_lon']},{S2_BOX['max_lat']}",
             "datetime": f"{start.isoformat()}T00:00:00Z/{end.isoformat()}T00:00:00Z",
-            "limit": "50",
+            "limit": "100",
         }
         try:
             import json as _json
 
             data = _json.loads(self._fetch(f"{PC_STAC_SEARCH_URL}?{urllib.parse.urlencode(params)}").decode("utf-8"))
-            scenes = parse_pc_s2_search(data)[:keep]
+            found: Optional[List[Dict[str, Any]]] = parse_pc_s2_search(data)
         except Exception:
-            scenes = None
-        if scenes is None:  # keep showing what we had if Planetary Computer is unreachable
+            found = None
+        if found is None:  # keep showing what we had if Planetary Computer is unreachable
             with self._lock:
                 old = self._s2[2] if self._s2 else []
                 self._s2 = (now, 10 * 60, old)
                 return old
+        cutoff = (today - timedelta(days=days)).isoformat()
+        scenes = [sc for sc in found if sc["date"] >= cutoff][:keep]
         with ThreadPoolExecutor(max_workers=2) as pool:
             stats = list(pool.map(self._scene_stats, [sc["id"] for sc in scenes]))
         for sc, st in zip(scenes, stats):
             sc.update(st or {"region": None, "camps": {}})
+        if not any(s2_is_clear(sc) for sc in scenes):
+            # All recent pictures are cloudy: add the latest cloud-free one. The tile-wide cloud cover in the
+            # catalogue skips the hopeless scenes cheaply; only a few are checked over the trek itself.
+            shown = {sc["id"] for sc in scenes}
+            candidates = [
+                sc for sc in found
+                if sc["id"] not in shown and (sc.get("tile_cloud_pct") is None or sc["tile_cloud_pct"] <= 40)
+            ][:4]
+            for sc in candidates:
+                sc.update(self._scene_stats(sc["id"]) or {"region": None, "camps": {}})
+                if s2_is_clear(sc):
+                    sc["older_clear"] = True
+                    scenes.append(sc)
+                    break
+        for sc in scenes:
+            sc["clear"] = s2_is_clear(sc)
         complete = all(sc.get("region") is not None for sc in scenes)
         with self._lock:
             self._s2 = (now, 3 * 3600 if complete else 10 * 60, scenes)
@@ -937,6 +963,12 @@ def parse_pc_s1_search(data: Dict[str, Any]) -> List[Dict[str, Any]]:
     out = [scene for _, scene in best.values()]
     out.sort(key=lambda s: s["id"][17:32], reverse=True)  # by sensing time in the id
     return out
+
+
+def s2_is_clear(scene: Dict[str, Any]) -> bool:
+    """Cloud-free over the trek: under 5% of the view is cloud (mountain shadow doesn't count)."""
+    region = scene.get("region") or {}
+    return "cloud_pct" in region and region["cloud_pct"] < S2_CLEAR_CLOUD_PCT
 
 
 def scl_shares(stats: Dict[str, Any]) -> Dict[str, float]:

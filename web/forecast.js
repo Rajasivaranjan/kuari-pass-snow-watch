@@ -1330,7 +1330,7 @@ function renderSatellite(v) {
           <figcaption><b>${esc(longDate(sc.date))}</b>
             <span class="chip-s ${sc.region && sc.region.cloud_pct < 30 ? "good" : "warn"}">${sc.region ? `${Math.round(sc.region.cloud_pct)}% cloud · ${Math.round(sc.region.snow_pct)}% of the area snow-covered` : "statistics unavailable"}</span>
             <span class="camp-chips">${chips}</span>
-            <span class="fine">${esc(sc.platform)} · ${esc(sc.time_ist)} IST · ${daysAgo(sc.date)}</span></figcaption></figure>`;
+            <span class="fine">${esc(sc.platform)} · ${esc(sc.time_ist)} IST · ${daysAgo(sc.date)}${sc.older_clear ? " · the latest cloud-free picture (the newer ones are cloudy)" : ""}</span></figcaption></figure>`;
       }).join("")}</div>`
     : `<p class="alert-none">No Sentinel-2 picture of the area in the last 12 days.</p>`;
 
