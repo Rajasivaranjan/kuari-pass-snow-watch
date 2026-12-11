@@ -67,8 +67,8 @@ A multi-model Himalayan snow condition monitor and alert console for the **Kuari
   on the ground, IMD's Joshimath forecast, measured rainfall and recent official alerts.
 - **Satellite**: a models-vs-satellites cross-check per campsite, Sentinel-2 snow maps, Sentinel-1 radar wet-snow
   maps, daily NASA/NOAA pictures and Landsat scenes.
-- **Map**: an Esri base map (satellite or topographic) with a red flag and label on every campsite, the campsite
-  order, and the latest real satellite picture on top (Sentinel-2 at 10 m in natural colour or "snow in blue",
+- **Map**: an Esri base map (satellite or topographic) with a red flag and label on every campsite, the recorded
+  GPS trek route with its trail points (water, viewpoints, landmarks), and the latest real satellite picture on top (Sentinel-2 at 10 m in natural colour or "snow in blue",
   Sentinel-1 "wet snow in blue" or the radar picture, or the daily NASA/NOAA view and snow map), with an
   opacity slider to compare with the base map.
   Uses [Leaflet 1.9.4](https://leafletjs.com/) (BSD-2), vendored in `web/vendor/leaflet/` (files match the
@@ -76,6 +76,11 @@ A multi-model Himalayan snow condition monitor and alert console for the **Kuari
   [Esri's terms](https://www.esri.com/en-us/legal/terms/full-master-agreement) before any commercial use.
 
 Links keep the campsite and tab, e.g. `http://127.0.0.1:8765/?camp=khullara#satellite`.
+
+The trek route on the map comes from `web/trail.json`. To replace it with another recorded track (KML, e.g. from
+Google Earth or a GPS app), run `python3 app.py import-trail path/to/track.kml`. It keeps each track (pieces that
+join are merged, simplified to about 2 m) and each named waypoint with its height. Descriptions, which often hold
+recording times, are left out.
 The earlier dashboard is kept, unserved, in `legacy_dashboard/`.
 
 ## Quick Start (Zero External Dependencies — Python 3.10+)

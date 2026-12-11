@@ -74,12 +74,26 @@ def main(argv: list[str] | None = None) -> int:
     p_build.add_argument("--previous-url", default="", help="URL of the deployed site, to carry IMD rainfall history forward")
     p_build.add_argument("--refresh-hours", type=int, default=3, help="How often the hosted copy is rebuilt (shown on the page)")
 
+    p_trail = sub.add_parser("import-trail", help="Convert a recorded GPS trek (KML) into web/trail.json for the Map tab")
+    p_trail.add_argument("kml", help="Path to the .kml file")
+    p_trail.add_argument("--out", default=str(Path(__file__).resolve().parent / "web" / "trail.json"))
+
     p_watch = sub.add_parser("watch", help="Continuously poll forecasts and dispatch alerts")
     p_watch.add_argument("--interval", type=int, default=1800, help="Polling interval in seconds (default 1800)")
     p_watch.add_argument("--demo", choices=["western_disturbance", "clear_window", "rain_to_snow_transition"])
 
     args = parser.parse_args(argv)
     cmd = args.command or "serve"
+
+    if cmd == "import-trail":
+        from snow_watch.trail import parse_kml_trail
+
+        trail = parse_kml_trail(Path(args.kml).read_bytes())
+        Path(args.out).write_text(json.dumps(trail, separators=(",", ":"), ensure_ascii=False) + "\n", encoding="utf-8")
+        for t in trail["tracks"]:
+            print(f"{t['label']}: {t['length_km']} km, {t['min_ele_m']}-{t['max_ele_m']} m, {sum(len(ln) for ln in t['lines'])} points")
+        print(f"{len(trail['waypoints'])} waypoints -> {args.out}")
+        return 0
 
     if cmd == "build-static":
         import tempfile

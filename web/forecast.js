@@ -1462,8 +1462,22 @@ function renderTab(tab) {
 }
 
 /* ---------------- map tab (Leaflet, see map.js) ---------------- */
+// The recorded GPS trek (web/trail.json, made by `app.py import-trail`). Loaded once, on first use of the map.
+function loadTrail() {
+  if (state.trail !== undefined || state.trailLoading) return;
+  state.trailLoading = true;
+  fetch("trail.json")
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((t) => {
+      state.trail = t && Array.isArray(t.tracks) && t.tracks.length ? t : null;
+      state.trailLoading = false;
+      if (currentTab() === "map" && state.view) renderMapTab(state.view);
+    });
+}
 function renderMapTab(v) {
   if (!state.satellite) loadSatellite(); // overlays appear once the satellite list is loaded
+  loadTrail();
   const sat = state.satellite?.ok ? state.satellite.payload : null;
   const s2 = sat?.sentinel2?.[0];
   const s1 = (sat?.sentinel1 || []).find((sc) => sc.wet_snow);
@@ -1497,6 +1511,7 @@ function renderMapTab(v) {
     camps,
     selectedId: v.site.id,
     routeOrder: ROUTE_ORDER,
+    trail: state.trail || null,
     satellite: sat,
     fmtDate: (d) => dayLabel(d),
     onSelect: (id, tab) => {

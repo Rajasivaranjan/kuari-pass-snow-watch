@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional, Tuple
 from .providers import _http_get_json
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
-PAGE_FILES = ("forecast.css", "forecast.js", "map.js")
+PAGE_FILES = ("forecast.css", "forecast.js", "map.js", "trail.json")
 
 
 def _previous_rainfall(previous_url: str) -> list:

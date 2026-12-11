@@ -363,6 +363,9 @@ details.more[open] summary { margin-bottom: 8px; }
 .map-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .map-legend p { flex-basis: 100%; margin: 2px 0 0; }
 .route-key { display: inline-block; width: 22px; border-top: 2.5px dashed #d9a400; }
+.route-key.trail { border-top: 3px solid #ffd23f; box-shadow: 0 0 0 1.5px rgba(27, 27, 27, 0.55); height: 0; }
+.point-key { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #fff; border: 1.5px solid #1b1b1b; }
+.leaflet-tooltip.trail-tip { font-size: 11px; padding: 2px 7px; border-radius: 6px; }
 .sw-inline { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px; }
 .flag-icon { background: none; border: 0; }
 .flag-icon.sel svg { filter: drop-shadow(0 0 3px #ffd23f) drop-shadow(0 0 2px #ffd23f); }

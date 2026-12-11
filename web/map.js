@@ -33,8 +33,10 @@
     overlayLayer: null,
     opacity: 1,
     showRoute: true,
+    showPoints: true,
     flags: null,
     route: null,
+    points: null,
     ctx: null,
     fitted: false,
   };
@@ -111,7 +113,8 @@
     if (opt.kind === "s1" && opt.mode === "wet") {
       // Our own wet-snow map, computed for exactly the Sentinel-2 view box.
       const b = st.ctx.satellite.s2_box;
-      return L.imageOverlay(opt.url, [[b.min_lat, b.min_lon], [b.max_lat, b.max_lon]], { attribution: S1_ATTR, opacity: st.opacity });
+      // In its own pane under the trail and flags (image overlays otherwise share the trail's pane).
+      return L.imageOverlay(opt.url, [[b.min_lat, b.min_lon], [b.max_lat, b.max_lon]], { attribution: S1_ATTR, opacity: st.opacity, pane: "satPane" });
     }
     if (opt.kind === "s1") {
       const q = `?collection=sentinel-1-rtc&item=${encodeURIComponent(opt.item)}&expression=10*log10(vv)&asset_as_band=true&rescale=-25,5&resampling=average`;
@@ -149,10 +152,43 @@
     renderLegend();
   }
 
+  const fmtKm = (km) => `${Number(km).toFixed(1)} km`;
+  const fmtM = (m) => `${Math.round(m).toLocaleString("en-IN")} m`;
+
+  /** The recorded GPS trek: each track drawn with a dark casing so it shows on any picture. */
+  function trailLayer(trail) {
+    const group = L.layerGroup();
+    for (const t of trail.tracks) {
+      const title = `${t.main ? "Main trail" : esc(t.label)} · ${fmtKm(t.length_km)} · ${fmtM(t.min_ele_m)} to ${fmtM(t.max_ele_m)}`;
+      for (const line of t.lines || []) {
+        const pts = line.filter((p) => Array.isArray(p) && isFinite(p[0]) && isFinite(p[1])).map((p) => [p[0], p[1]]);
+        if (pts.length < 2) continue;
+        group.addLayer(L.polyline(pts, { color: "#1b1b1b", weight: 6, opacity: 0.55, interactive: false }));
+        group.addLayer(L.polyline(pts, { color: "#ffd23f", weight: 3.2, opacity: 1 }).bindTooltip(title, { sticky: true, className: "trail-tip" }));
+      }
+    }
+    return group;
+  }
+
+  function pointsLayer(trail) {
+    const group = L.layerGroup();
+    for (const w of trail.waypoints || []) {
+      if (!isFinite(w.lat) || !isFinite(w.lon)) continue;
+      const text = `<b>${esc(w.name)}</b>${isFinite(w.ele_m) ? ` <span class="flag-elev">${esc(fmtM(w.ele_m))}</span>` : ""}`;
+      group.addLayer(
+        L.circleMarker([w.lat, w.lon], { radius: 4, color: "#1b1b1b", weight: 1.5, fillColor: "#ffffff", fillOpacity: 1 })
+          .bindTooltip(text, { direction: "top", offset: [0, -4], className: "trail-tip" })
+          .bindPopup(`<div class="pop">${text}<div class="pop-sub">Point on the recorded GPS track</div></div>`, { maxWidth: 220 })
+      );
+    }
+    return group;
+  }
+
   function drawFlags() {
     const { camps, selectedId } = st.ctx;
     if (st.flags) st.map.removeLayer(st.flags);
     if (st.route) st.map.removeLayer(st.route);
+    if (st.points) st.map.removeLayer(st.points);
     st.flags = L.layerGroup();
     camps.forEach((c) => {
       const sel = c.id === selectedId;
@@ -164,11 +200,18 @@
       st.flags.addLayer(m);
     });
     st.flags.addTo(st.map);
-    // Campsites in itinerary order (straight lines between camps, not the walking trail)
-    const order = st.ctx.routeOrder || [];
-    const pts = order.map((id) => camps.find((c) => c.id === id)).filter(Boolean).map((c) => [c.lat, c.lon]);
-    st.route = L.polyline(pts, { color: "#ffd23f", weight: 2.5, opacity: 0.95, dashArray: "6 6", interactive: false });
+    if (st.ctx.trail) {
+      st.route = trailLayer(st.ctx.trail);
+      st.points = pointsLayer(st.ctx.trail);
+    } else {
+      // No GPS track: campsites in itinerary order (straight lines between camps, not the walking trail)
+      const order = st.ctx.routeOrder || [];
+      const pts = order.map((id) => camps.find((c) => c.id === id)).filter(Boolean).map((c) => [c.lat, c.lon]);
+      st.route = L.polyline(pts, { color: "#ffd23f", weight: 2.5, opacity: 0.95, dashArray: "6 6", interactive: false });
+      st.points = null;
+    }
     if (st.showRoute) st.route.addTo(st.map);
+    if (st.points && st.showPoints) st.points.addTo(st.map);
   }
 
   function renderControls() {
@@ -190,7 +233,8 @@
         </select>${loading ? `<span class="fine">Loading satellite pictures…</span>` : ""}</label>
       <label class="ctl"><span class="ctl-label">Picture opacity <b id="mapOpacityVal">${Math.round(st.opacity * 100)}%</b></span>
         <input id="mapOpacity" type="range" min="0" max="100" step="5" value="${Math.round(st.opacity * 100)}"></label>
-      <label class="ctl check"><input id="mapRoute" type="checkbox" ${st.showRoute ? "checked" : ""}> Campsite order</label>`;
+      <label class="ctl check"><input id="mapRoute" type="checkbox" ${st.showRoute ? "checked" : ""}> ${st.ctx.trail ? "Trek route (GPS)" : "Campsite order"}</label>
+      ${st.ctx.trail ? `<label class="ctl check"><input id="mapPoints" type="checkbox" ${st.showPoints ? "checked" : ""}> Trail points</label>` : ""}`;
     box.querySelectorAll("[data-base]").forEach((b) => b.addEventListener("click", () => {
       setBase(b.dataset.base);
       // A fully opaque satellite picture would hide the topographic map: let it show through.
@@ -213,6 +257,12 @@
       if (st.showRoute) st.route.addTo(st.map);
       else st.map.removeLayer(st.route);
     });
+    document.getElementById("mapPoints")?.addEventListener("change", (e) => {
+      st.showPoints = e.target.checked;
+      if (!st.points) return;
+      if (st.showPoints) st.points.addTo(st.map);
+      else st.map.removeLayer(st.points);
+    });
   }
 
   function renderLegend() {
@@ -226,13 +276,17 @@
     if (opt && opt.kind === "gibs" && opt.mode === "photo") what = `Showing the daily NASA/NOAA picture from <b>${esc(opt.when)}</b>. It is blurry (about 375 m) but taken every day.`;
     if (opt && opt.kind === "gibs" && opt.mode === "snow") what = `Showing the daily snow map from <b>${esc(opt.when)}</b>: yellow to red squares (500 m) are snow the satellite could see. No colour means no snow <i>or</i> hidden by cloud.`;
     el.innerHTML = `<span><svg width="14" height="18" viewBox="0 0 26 34" aria-hidden="true"><rect x="3" y="2" width="2.2" height="31" fill="#2b2b2b"/><path d="M5.2 3 L23 7.5 L5.2 13.5 Z" fill="#e0221b"/></svg> Campsite (click for details)</span>
-      <span><i class="route-key"></i> Campsite order (straight lines, not the walking trail)</span>
+      ${st.ctx.trail
+        ? `<span><i class="route-key trail"></i> Trek route: recorded GPS track (hover for distance and height)</span>
+      <span><i class="point-key"></i> Trail point: water, viewpoints, landmarks (tap for name)</span>`
+        : `<span><i class="route-key"></i> Campsite order (straight lines, not the walking trail)</span>`}
       <p class="fine">${what}</p>`;
   }
 
   function init() {
     st.map = L.map("snowMap", { zoomControl: true, attributionControl: true, scrollWheelZoom: true, worldCopyJump: false });
     L.control.scale({ metric: true, imperial: false }).addTo(st.map);
+    st.map.createPane("satPane").style.zIndex = 350; // above base map and tiles, below the trail and flags
     setBase(st.base);
     st.map.on("popupopen", (e) => {
       const el = e.popup.getElement();
